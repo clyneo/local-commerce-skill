@@ -1,0 +1,7 @@
+interface:
+  display_name: "Local Commerce Attribution"
+  short_description: "Analyze local commerce traffic sources and keyword attribution"
+  default_prompt: "Use $local-commerce-attribution-analysis to analyze local commerce traffic attribution across Douyin, Xiaohongshu, and Meituan, including platforms, campaigns, keywords, leads, orders, and redemptions."
+
+policy:
+  allow_implicit_invocation: true
