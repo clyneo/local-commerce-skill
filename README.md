@@ -19,13 +19,29 @@
 
 | Skill | 主要场景 | 可复用资源 |
 | --- | --- | --- |
-| `local-commerce-attribution-desk` | 开环归因、跨平台搜索词和订单/核销证据链 | 人工来源登记模板、字段体检脚本、平台数据地图 |
-| `local-commerce-creator-outreach` | 达人建联、筛选、报价、话术、履约复盘 | 达人管道模板、建联流程、报价 ROI 参考、字段体检脚本 |
-| `local-commerce-creative-materials` | 短视频/图文/团购素材、标题封面、素材复盘 | 创意简报模板、拍摄清单、素材疲劳诊断脚本 |
-| `local-commerce-business-analysis` | 经营日报、GMV 拆解、利润公式、预算沙盘 | 日经营模板、指标公式、预算情景参考、字段体检脚本 |
-| `local-commerce-inspection` | 日常巡检、异常发现、人工待办清单 | 巡检模板、异常规则、巡检脚本 |
-| `local-commerce-review` | 周/月/活动复盘、达人/素材/投流复盘 | 复盘框架、周报模板生成脚本 |
-| `local-commerce-diagnosis` | 经营问题诊断、原因假设、验证动作 | 诊断问题树、问题登记模板、问题树选择脚本 |
+| `local-commerce-attribution-desk` | 开环归因、跨平台搜索词和订单/核销证据链 | 字段体检脚本、人工来源登记样例、平台数据地图 |
+| `local-commerce-creator-outreach` | 达人建联、筛选、报价、话术、履约复盘 | 达人管道体检脚本、建联流程、报价 ROI 参考、达人表样例 |
+| `local-commerce-creative-materials` | 短视频/图文/团购素材、标题封面、素材复盘 | 素材体检脚本、创意简报、拍摄清单、简报样例 |
+| `local-commerce-business-analysis` | 经营日报、GMV 拆解、利润公式、预算沙盘 | 经营字段体检脚本、指标公式、预算情景参考、日报样例 |
+| `local-commerce-inspection` | 日常巡检、异常发现、人工待办清单 | 巡检脚本、异常规则、每日巡检样例 |
+| `local-commerce-review` | 周/月/活动复盘、达人/素材/投流复盘 | 复盘模板生成脚本、复盘框架、周报样例 |
+| `local-commerce-diagnosis` | 经营问题诊断、原因假设、验证动作 | 问题树选择脚本、诊断问题树、问题登记样例 |
+
+## Skill 目录约定
+
+每个 skill 都是独立目录，不设置总控型 `SKILL.md`：
+
+```text
+.codex/skills/{skill-name}/
+├── SKILL.md                 # 触发条件、角色、流程、输出和边界
+├── agents/openai.yaml       # Codex UI 元数据
+├── assets/scripts/          # 可运行脚本和轻量工具
+└── references/
+    ├── *.md                 # 方法论、字段口径、SOP
+    └── examples/            # CSV/Markdown 参考样例和模板
+```
+
+这个仓库约定把代码脚本放在 `assets/scripts/`，把参考样例放在 `references/examples/`。`SKILL.md` 只保留场景路由和执行步骤，避免一个 skill 吃掉所有上下文。
 
 ## 适用商家
 

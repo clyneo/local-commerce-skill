@@ -1,20 +1,39 @@
 ---
 name: local-commerce-review
-description: Use when 本地生活/到店商家需要做周报、月报、活动复盘、达人合作复盘、素材复盘、投流复盘、经营复盘、归因结论整理和下一阶段行动计划。
+description: Use when 本地生活/到店商家需要做周报、月报、活动复盘、达人合作复盘、素材复盘、投流复盘、经营复盘、归因结论整理、阶段性总结和下一阶段人工行动计划。
 ---
 
 # 本地生活经营复盘
 
-## 核心原则
+## 定位
 
-复盘要回答“这轮为什么这样、下轮怎么做”，不是把数据重新念一遍。所有结论必须连接证据等级、经营指标和下一步动作。
+用于把一段时间的经营动作复盘成“目标、结果、原因、下轮动作”。它不负责实时巡检，也不负责从原始 CSV 做完整经营拆解；需要数据体检时先调用经营分析或归因 skill。
 
-## 入口路由
+默认 human-in-the-loop：只输出复盘结论和下一步计划，不自动改预算、不自动发达人、不自动发布素材。
 
-1. **周/月/活动复盘**：读取 `references/review-framework.md`，按目标、结果、原因、动作输出。
-2. **达人复盘**：调用 `local-commerce-creator-outreach` 的复盘口径。
-3. **素材复盘**：调用 `local-commerce-creative-materials` 的素材诊断。
-4. **归因复盘**：调用 `local-commerce-attribution-desk`，保留证据等级。
+## 快速参考
+
+| 任务 | 先做什么 | 读取/调用 |
+| --- | --- | --- |
+| 用户要周报/月报/活动复盘 | 读取复盘框架 | `references/review-framework.md` |
+| 用户要复盘模板 | 生成或引用模板 | `assets/scripts/create_review_template.py`、`references/examples/weekly-review-template.md` |
+| 用户要达人复盘 | 先调用达人建联口径 | `local-commerce-creator-outreach` |
+| 用户要素材复盘 | 先调用创意素材口径 | `local-commerce-creative-materials` |
+| 用户要归因复盘 | 先调用归因口径 | `local-commerce-attribution-desk` |
+
+## 调用格式
+
+```bash
+python .codex/skills/local-commerce-review/assets/scripts/create_review_template.py --period 周 --output weekly_review.md
+```
+
+## 执行流程
+
+1. 明确复盘对象：周/月/活动/达人/素材/投流/门店项目。
+2. 对照原目标：GMV、核销、毛利、客资、搜索增长、素材测试、达人合作。
+3. 拆结果：完成、未完成、超预期、偏差。
+4. 解释原因：证据充分的写结论，证据不足的写假设。
+5. 给下轮动作：保留、停止、加码、验证，每条有 owner 和截止时间。
 
 ## 输出结构
 
@@ -30,13 +49,7 @@ description: Use when 本地生活/到店商家需要做周报、月报、活动
 
 ## 禁止事项
 
-- 不只列数据表。
+- 不只复制数据表。
 - 不把未知原因包装成确定结论。
-- 不给没有 owner 和截止时间的行动。
-
-## 完成前检查
-
-- 已对照原目标。
-- 已区分确定结论和假设。
-- 已给出保留/停止/加码/验证。
-- 下周期动作可执行。
+- 不给没有负责人和截止时间的动作。
+- 不忽略“这次学到了什么、下次验证什么”。

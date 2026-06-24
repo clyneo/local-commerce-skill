@@ -5,7 +5,9 @@
 ## 参考 skill 写法
 
 - 参考仓库：[acheAIsuiyimen/ache-chaijie-skill](https://github.com/acheAIsuiyimen/ache-chaijie-skill)
-- 可借鉴点：`SKILL.md` 负责路由、边界和完成检查；细节拆到 `references/`；重复校验放到 `scripts/`；需要交付物时用 `assets/` 固化模板。
+- 参考仓库：[liangdabiao/amazon-sorftime-research-MCP-skill](https://github.com/liangdabiao/amazon-sorftime-research-MCP-skill)
+- 参考仓库：[hikari0511/awesome-amazon-ec-skills](https://github.com/hikari0511/awesome-amazon-ec-skills)
+- 可借鉴点：一个仓库可以承载多个独立 skill；`SKILL.md` 负责触发、路由、边界和完成检查；细节拆到 `references/`；参考样例放到 `references/examples/`；本仓库约定把可运行脚本放到 `assets/scripts/`。
 - 不照搬点：本 skill 面向经营归因，不默认生成 HTML 报告；默认 human-in-the-loop，不自动执行投放动作。
 
 ## 知乎/运营社区观察的使用方式
