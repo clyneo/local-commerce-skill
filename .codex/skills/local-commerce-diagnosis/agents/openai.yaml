@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活诊断"
+  short_description: "诊断 GMV、核销、退款、广告、达人、素材和门店承接问题"
+  default_prompt: "Use $local-commerce-diagnosis 诊断本地生活经营问题：先定义症状和时间范围，再按流量、转化、客单、核销、退款、成本、达人、素材和门店承接建立假设，输出止血、验证和修复动作。"
+
+policy:
+  allow_implicit_invocation: true

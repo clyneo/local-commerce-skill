@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活达人建联"
+  short_description: "筛选探店/KOC/KOL，生成建联话术，管理合作管道与复盘"
+  default_prompt: "Use $local-commerce-creator-outreach 帮本地生活商家做达人建联：先明确门店、项目、商圈和合作目标，再筛选达人、判断报价、生成需人工确认的话术，并输出合作状态和复盘字段。"
+
+policy:
+  allow_implicit_invocation: true

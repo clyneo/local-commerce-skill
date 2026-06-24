@@ -1,41 +1,48 @@
 # Local Commerce Operating Skills
 
-这个仓库存放面向本地生活/到店消费商家的经营分析研究文档和 Codex skills 草稿。当前不做完整 Web SaaS，先把商家在抖音、小红书、美团投流中的归因、复盘、诊断和行动建议沉淀成可复用 skill。
+这个仓库存放面向本地生活/到店消费商家的经营分析研究文档和 Codex skills 草稿。当前不做完整 Web SaaS，先把商家在抖音、小红书、美团投流、达人合作、素材创意、门店承接和复盘诊断中的日常工作沉淀成可复用 skill。
+
+默认原则：human-in-the-loop。skill 可以帮助汇总 CSV、拆指标、写话术、做诊断和给行动建议，但不自动发私信、不自动改预算、不自动发布内容、不绕过平台规则。
 
 ## 当前内容
 
 - `docs/`：前期研究报告与文章草稿，包括电商 AI 经营模型层、竞品与市场调研、第三方公司进展整理。
-- `.codex/skills/local-commerce-attribution-desk/`：当前主 skill，本地生活开环归因复盘台。
-- `.codex/skills/_planned/`：后续 skill 预留位置。
+- `.codex/skills/local-commerce-attribution-desk/`：本地生活开环归因复盘台，解决“客户到底从哪个平台、投流、内容、关键词来”的问题。
+- `.codex/skills/local-commerce-creator-outreach/`：本地生活达人建联工作台，支持达人筛选、报价判断、建联话术、合作管道和履约复盘。
+- `.codex/skills/local-commerce-creative-materials/`：本地生活创意素材工坊，支持短视频/图文/团购素材的创意简报、拍摄清单、标题封面和素材疲劳诊断。
+- `.codex/skills/local-commerce-business-analysis/`：本地生活经营分析沙盘，支持 GMV、核销、退款、毛利、广告、达人和产能拆解。
+- `.codex/skills/local-commerce-inspection/`：本地生活经营巡检，支持每日数据完整性、投流异常、订单核销、退款差评、达人履约和门店承接检查。
+- `.codex/skills/local-commerce-review/`：本地生活经营复盘，支持周报、月报、活动复盘、达人复盘、素材复盘和投流复盘。
+- `.codex/skills/local-commerce-diagnosis/`：本地生活经营诊断，支持 GMV 下滑、核销率低、广告成本变高、达人没效果、素材疲劳、搜索词不转化等问题树。
 
-## 当前 Skill：本地生活开环归因复盘台
+## Skill 地图
 
-这个 skill 面向餐饮、美业、亲子、摄影、健身、宠物、维修、到店服务等本地商家，重点解决一个现实问题：客户到底来自哪个平台、哪个投流计划、哪篇内容、哪个搜索关键词，最后又是在哪里下单、预约、到店、核销。
+| Skill | 主要场景 | 可复用资源 |
+| --- | --- | --- |
+| `local-commerce-attribution-desk` | 开环归因、跨平台搜索词和订单/核销证据链 | 人工来源登记模板、字段体检脚本、平台数据地图 |
+| `local-commerce-creator-outreach` | 达人建联、筛选、报价、话术、履约复盘 | 达人管道模板、建联流程、报价 ROI 参考、字段体检脚本 |
+| `local-commerce-creative-materials` | 短视频/图文/团购素材、标题封面、素材复盘 | 创意简报模板、拍摄清单、素材疲劳诊断脚本 |
+| `local-commerce-business-analysis` | 经营日报、GMV 拆解、利润公式、预算沙盘 | 日经营模板、指标公式、预算情景参考、字段体检脚本 |
+| `local-commerce-inspection` | 日常巡检、异常发现、人工待办清单 | 巡检模板、异常规则、巡检脚本 |
+| `local-commerce-review` | 周/月/活动复盘、达人/素材/投流复盘 | 复盘框架、周报模板生成脚本 |
+| `local-commerce-diagnosis` | 经营问题诊断、原因假设、验证动作 | 诊断问题树、问题登记模板、问题树选择脚本 |
 
-它默认承认本地生活很多交易不是闭环的：抖音、小红书、美团各自给一段后台数据，门店还要人工汇总电话、私信、预约、团购券、核销、退款和客户口述来源。skill 的核心原则是保留证据等级，不把推断写成确定事实。
+## 适用商家
 
-主入口：
+适合餐饮、美业、健身、亲子、摄影、宠物、维修、教育体验、医美合规咨询、到店零售和其他本地服务商家。尤其适合交易链路不完全闭环的场景：客户可能先在小红书种草，再去美团搜关键词，最后电话预约或到店核销；平台后台各给一段数据，商家需要人工汇总、对账和推断。
 
-- `.codex/skills/local-commerce-attribution-desk/SKILL.md`
-- `.codex/skills/local-commerce-attribution-desk/references/`
-- `.codex/skills/local-commerce-attribution-desk/scripts/audit_attribution_inputs.py`
-- `.codex/skills/local-commerce-attribution-desk/assets/manual-source-log-template.csv`
+## 工作方式
 
-适用问题示例：
+1. 先看证据：平台后台数据、商家手工来源、订单、预约、核销、退款、评价、达人内容和素材数据要分开保留。
+2. 再做拆解：把平台归因、商家侧对账和推断归因分层，不把“猜测”写成“确定事实”。
+3. 最后给动作：每条建议都要写清证据、影响、负责人、截止时间和需要人工确认的节点。
 
-- 抖音、小红书、美团三个平台，哪个带来的有效到店更多？
-- 客户到底是搜品牌来的，还是搜品类、商圈、痛点关键词来的？
-- 小红书没有直接成交，但是否影响了美团搜索和到店？
-- 美团核销高，是不是说明所有客户都来自美团？
-- 哪些归因能确定，哪些只是推断，下一步要补什么数据？
+## 后续扩展
 
-## 后续预留方向
+后面可以继续补：
 
-- `creator-outreach/`：达人建联、达人筛选、合作判断。
-- `business-analysis/`：经营分析、利润口径、门店/项目表现。
-- `creative-materials/`：素材创意、内容角度、投放素材复盘。
-- `inspection/`：日常巡检、异常监控、平台数据检查。
-- `review/`：周报/月报/活动复盘。
-- `diagnosis/`：问题诊断、原因假设、行动建议。
-
-这些目录目前只是位置，不放半成品 `SKILL.md`，避免未来被误当成可用 skill。
+- 达人库长期维护、达人分层和黑名单/观察名单规则。
+- 素材创意库、门店拍摄 SOP、平台差异化脚本。
+- 经营分析看板、CSV 到 Markdown/HTML 报告。
+- 门店巡检自动提醒，但仍保留人工确认。
+- 复盘模板沉淀为周报/月报/活动战役报告。

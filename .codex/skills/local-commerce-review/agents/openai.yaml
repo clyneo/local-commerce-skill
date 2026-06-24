@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活复盘"
+  short_description: "生成周报、月报、活动、达人、素材和投流复盘"
+  default_prompt: "Use $local-commerce-review 为本地生活商家做经营复盘：对照目标和实际，拆解指标变化，整合达人、素材、投流、门店承接和归因证据，输出下周期行动清单。"
+
+policy:
+  allow_implicit_invocation: true

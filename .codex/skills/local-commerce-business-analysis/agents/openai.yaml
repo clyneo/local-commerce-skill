@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活经营分析"
+  short_description: "拆解 GMV、核销、退款、毛利和经营沙盘"
+  default_prompt: "Use $local-commerce-business-analysis 分析本地生活商家的经营数据：先确认指标口径和 CSV 字段，再拆 GMV、核销、退款、毛利、获客成本和产能，输出可人工确认的经营动作。"
+
+policy:
+  allow_implicit_invocation: true

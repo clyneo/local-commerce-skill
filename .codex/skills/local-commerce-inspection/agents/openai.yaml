@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活巡检"
+  short_description: "每日检查投放、内容、订单、核销、退款和门店承接异常"
+  default_prompt: "Use $local-commerce-inspection 帮本地生活商家做每日巡检：检查数据齐全、投放消耗、素材表现、订单核销、退款差评和门店承接，输出异常等级、证据、负责人和截止时间。"
+
+policy:
+  allow_implicit_invocation: true

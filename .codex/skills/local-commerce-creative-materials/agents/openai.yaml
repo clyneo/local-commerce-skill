@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活创意素材"
+  short_description: "为到店商家生成和复盘短视频、笔记、团购与投流素材"
+  default_prompt: "Use $local-commerce-creative-materials 帮本地生活商家做创意素材：先明确门店项目、搜索词、平台和转化目标，再输出可拍摄脚本、封面标题、拍摄清单、风险边界和复盘指标。"
+
+policy:
+  allow_implicit_invocation: true
