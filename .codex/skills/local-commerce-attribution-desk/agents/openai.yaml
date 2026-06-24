@@ -1,0 +1,7 @@
+interface:
+  display_name: "本地生活归因复盘台"
+  short_description: "分析抖音、小红书、美团等开环获客来源、搜索词、订单与核销归因"
+  default_prompt: "Use $local-commerce-attribution-desk 分析本地生活商家的开环归因：先体检 CSV 或表头，再区分平台后台归因、商家订单/核销证据和人工推断，输出证据等级、关键词拆解、断点诊断和需人工确认的行动建议。"
+
+policy:
+  allow_implicit_invocation: true

@@ -1,23 +1,30 @@
 # Local Commerce Operating Skills
 
-这个仓库先存放本地生活/到店消费商家的经营分析研究文档和 Codex skills 草稿。当前重点不是做一个完整 SaaS，而是把本地商家在抖音、小红书、美团投流中的归因、复盘、诊断和行动建议，沉淀成可复用的分析方法。
+这个仓库存放面向本地生活/到店消费商家的经营分析研究文档和 Codex skills 草稿。当前不做完整 Web SaaS，先把商家在抖音、小红书、美团投流中的归因、复盘、诊断和行动建议沉淀成可复用 skill。
 
 ## 当前内容
 
 - `docs/`：前期研究报告与文章草稿，包括电商 AI 经营模型层、竞品与市场调研、第三方公司进展整理。
-- `.codex/skills/local-commerce-attribution-analysis/`：当前最小可用 skill，用于分析非闭环本地生活投流归因。
+- `.codex/skills/local-commerce-attribution-desk/`：当前主 skill，本地生活开环归因复盘台。
 - `.codex/skills/_planned/`：后续 skill 预留位置。
 
-## 当前 Skill：本地生活投流归因分析
+## 当前 Skill：本地生活开环归因复盘台
 
-这个 skill 适合处理本地生活商家最头疼的一类问题：客户到底来自哪个平台、哪个投流计划、哪篇内容或哪个搜索关键词。
+这个 skill 面向餐饮、美业、亲子、摄影、健身、宠物、维修、到店服务等本地商家，重点解决一个现实问题：客户到底来自哪个平台、哪个投流计划、哪篇内容、哪个搜索关键词，最后又是在哪里下单、预约、到店、核销。
 
-它默认承认本地生活很多场景不是闭环的：抖音、小红书、美团各自给一段数据，门店还要手工汇总预约、到店、核销、退款、客户口述来源。skill 的核心原则是保留证据等级，不把推断写成确定事实。
+它默认承认本地生活很多交易不是闭环的：抖音、小红书、美团各自给一段后台数据，门店还要人工汇总电话、私信、预约、团购券、核销、退款和客户口述来源。skill 的核心原则是保留证据等级，不把推断写成确定事实。
+
+主入口：
+
+- `.codex/skills/local-commerce-attribution-desk/SKILL.md`
+- `.codex/skills/local-commerce-attribution-desk/references/`
+- `.codex/skills/local-commerce-attribution-desk/scripts/audit_attribution_inputs.py`
+- `.codex/skills/local-commerce-attribution-desk/assets/manual-source-log-template.csv`
 
 适用问题示例：
 
 - 抖音、小红书、美团三个平台，哪个带来的有效到店更多？
-- 客户到底是搜品牌来的，还是搜品类/商圈/痛点关键词来的？
+- 客户到底是搜品牌来的，还是搜品类、商圈、痛点关键词来的？
 - 小红书没有直接成交，但是否影响了美团搜索和到店？
 - 美团核销高，是不是说明所有客户都来自美团？
 - 哪些归因能确定，哪些只是推断，下一步要补什么数据？
