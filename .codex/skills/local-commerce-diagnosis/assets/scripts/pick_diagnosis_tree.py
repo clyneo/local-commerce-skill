@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 import argparse
+import sys
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 
 TREES = {
     "gmv": ["GMV 下滑", "先拆流量、转化、客单、核销、退款。"],
@@ -14,13 +19,22 @@ TREES = {
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("symptom")
+    p.add_argument("--output", "-o", type=Path)
     args = p.parse_args()
     text = args.symptom.lower()
     for key, value in TREES.items():
         if key.lower() in text:
-            print(f"# {value[0]}\n\n{value[1]}")
+            report = f"# {value[0]}\n\n{value[1]}\n"
+            if args.output:
+                args.output.write_text(report, encoding="utf-8")
+            else:
+                print(report, end="")
             return 0
-    print("# 通用诊断\n\n先定义症状、时间范围、指标变化，再拆平台、达人、素材、门店和数据口径。")
+    report = "# 通用诊断\n\n先定义症状、时间范围、指标变化，再拆平台、达人、素材、门店和数据口径。\n"
+    if args.output:
+        args.output.write_text(report, encoding="utf-8")
+    else:
+        print(report, end="")
     return 0
 
 if __name__ == "__main__":

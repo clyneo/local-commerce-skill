@@ -53,18 +53,27 @@ def detect(header: list[str]) -> dict[str, str]:
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("csv_path", type=Path)
+    p.add_argument("--output", "-o", type=Path)
     args = p.parse_args()
     found = detect(read_header(args.csv_path))
     required = ["date", "store", "service", "paid_gmv", "redemptions", "refund", "ad_spend", "cost"]
     missing = [k for k in required if k not in found]
-    print("# 经营分析字段体检\n")
-    print(f"- 文件：`{args.csv_path.name}`")
-    print(f"- 已识别字段：{', '.join(f'{k}={v}' for k, v in sorted(found.items())) or '无'}")
-    print(f"- 缺失关键字段：{', '.join(missing) if missing else '无明显缺口'}")
+    lines = [
+        "# 经营分析字段体检",
+        "",
+        f"- 文件：`{args.csv_path.name}`",
+        f"- 已识别字段：{', '.join(f'{k}={v}' for k, v in sorted(found.items())) or '无'}",
+        f"- 缺失关键字段：{', '.join(missing) if missing else '无明显缺口'}",
+    ]
     if "paid_gmv" in found and "redemptions" not in found:
-        print("- 有支付口径但缺核销口径，不能直接判断到店收入。")
+        lines.append("- 有支付口径但缺核销口径，不能直接判断到店收入。")
     if "cost" not in found:
-        print("- 缺成本字段，只能分析 GMV，不能精确分析利润。")
+        lines.append("- 缺成本字段，只能分析 GMV，不能精确分析利润。")
+    report = "\n".join(lines) + "\n"
+    if args.output:
+        args.output.write_text(report, encoding="utf-8")
+    else:
+        print(report, end="")
     return 0
 
 

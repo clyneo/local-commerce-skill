@@ -16,10 +16,11 @@ def num(v: str) -> float:
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("csv_path", type=Path)
+    p.add_argument("--output", "-o", type=Path)
     args = p.parse_args()
     with args.csv_path.open("r", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
-    print("# 巡检异常清单\n")
+    lines = ["# 巡检异常清单", ""]
     flagged = 0
     for row in rows:
         metric = row.get("指标") or row.get("metric") or ""
@@ -28,10 +29,15 @@ def main() -> int:
         change = (curr - prev) / prev if prev else 0
         if prev and abs(change) >= 0.3:
             sev = "P1" if abs(change) >= 0.5 else "P2"
-            print(f"- {sev} `{metric}` 变化 {change:.0%}：{prev:g} -> {curr:g}。需要人工复查。")
+            lines.append(f"- {sev} `{metric}` 变化 {change:.0%}：{prev:g} -> {curr:g}。需要人工复查。")
             flagged += 1
     if not flagged:
-        print("- 未发现超过 30% 的基础波动；继续按清单巡检。")
+        lines.append("- 未发现超过 30% 的基础波动；继续按清单巡检。")
+    report = "\n".join(lines) + "\n"
+    if args.output:
+        args.output.write_text(report, encoding="utf-8")
+    else:
+        print(report, end="")
     return 0
 
 
