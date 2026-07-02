@@ -1,6 +1,6 @@
 # 美团到店 / 团购 / 核销连接器调研
 
-更新时间：2026-06-30  
+更新时间：2026-07-03
 核验范围：美团技术服务合作中心、美团开放平台 OAuth 文档、北极星开放平台迁移说明、美团餐饮/服务零售团购核销公开资料、美团商家后台公开教程、相邻收银/SaaS 对接案例、成熟 API/数据连接器分页与限流实践。
 
 ## 1. 结论
@@ -457,3 +457,118 @@ src/connectors/meituan/
 | `data_quality_issues` | 授权、字段、分页、金额、映射和对账异常。 |
 
 下一份连接器文档 `docs/connectors/xiaohongshu.md` 应沿用同一结构，但重点区分千帆、聚光、蒲公英三条路径：交易/店铺经营、广告投放、达人合作，避免把小红书种草辅助影响误写成确定成交归因。
+
+## 17. 2026-07-03 实施补强：首个商家接入票据
+
+本节把前面的调研落成第一版实施票据。票据的目标不是证明“美团接口可以调用”，而是证明某个真实商家的美团到店/团购/核销数据已经具备进入经营复盘层的条件：授权边界清楚、门店和项目映射可追踪、核销与账单可以对账、同步失败可以解释，且所有高风险动作仍停留在人工确认任务里。
+
+### 17.1 本轮核验资料
+
+| 来源 | 核验日期 | 关键事实 | 对本项目的实施启发 |
+| --- | --- | --- | --- |
+| 美团技术服务合作中心：https://developer.meituan.com/ | 2026-07-03 | 官方技术服务入口仍是美团合作能力、文档中心和控制台的主要承载入口；部分文档页面公开标题可见，详细字段需要登录或入驻后查看。 | `MeituanOnboardingTicket` 必须记录合作中心账号、能力申请状态和文档可见性，不能把未登录可见的接口 URL 当成已获准调用。 |
+| 美团开放平台 OAuth 接入说明：https://open.meituan.com/docs/introduce | 2026-07-03 | 公开页面为前端应用，需 JavaScript 才能完整浏览；历史公开摘要显示基于 OAuth 2.0 和用户授权访问资源。 | 实施时必须由商家管理员完成授权，并把 `scope`、token 到期、刷新失败和重授权状态写入同步健康对象。 |
+| 美团开放平台刷新 Token：https://open.meituan.com/docs/detail?id=4 | 2026-07-03 | 公开页面需 JavaScript 才能完整浏览；上一轮核验摘要显示刷新会返回新的 token，refresh token 存在有效期和一次性使用风险。 | token 刷新必须串行化，`refresh_lock_owner`、`last_refresh_attempt_at`、`last_refresh_error` 要进入实施票据，避免并发刷新导致授权失效。 |
+| 美团技术服务合作中心团购券日期查询：https://developer.meituan.com/docs/api/tuangou-coupon-queryListByDate | 2026-07-03 | 官方 URL 指向团购券按日期查询能力，完整字段、分页和权限需登录合作中心后确认。 | 该能力作为 P0 候选接口；在未拿到权限前，只能把它标为 `candidate_api`，不能承诺字段清单。 |
+| 美团技术服务合作中心验券准备：https://developer.meituan.com/docs/api/tuangou-coupon-prepare | 2026-07-03 | 官方 URL 指向团购券验券准备能力。 | 复盘助手需要理解“查券/准备/核销”的状态链，但第一版不调用准备接口发起核销，只读取结果和异常。 |
+| 美团技术服务合作中心团购券核销：https://developer.meituan.com/docs/api/tuangou-coupon-consume | 2026-07-03 | 官方 URL 指向核销能力。 | 核销是履约写操作，第一版在本项目中强制 `write_capability_enabled = false`，只生成收银/店长确认任务。 |
+| 北极星开放平台迁移通知：https://open.dianping.com/ | 2026-07-03 | 北极星开放平台说明技术及运营服务迁移至美团技术服务合作中心，2025-07-02 后已合作企业可登录新合作中心管理文档与控制台，原平台将逐步下线。 | 授权账号要记录 `platform_generation = legacy_dianping / migrated_partner_center / new_partner_center`，避免旧文档和新控制台混用。 |
+| 美团商家中心操作指引上篇：https://collegewm.meituan.com/sg/post/detail?contentType=0&id=207 | 2026-07-03 | 商家中心财务管理含账单对账、订单查询、账单下载、商品对账和下载专区。 | API 未开通时，后台导出路径 P0 覆盖账单、订单、商品对账；每次导出必须保存筛选条件、截图、文件 hash。 |
+| 美团商家中心操作指引下篇：https://collegewm.meituan.com/sg/post/detail?contentType=0&id=209 | 2026-07-03 | 经营分析覆盖商家体检、营业分析、商品分析、流量分析、服务分析、营销分析和报表下载。 | 美团经营复盘不能只读核销；P1 要把流量、服务、评价、营销报表作为辅助证据，但不得写成确定归因。 |
+| 有赞美团券码核销帮助：https://help.youzan.com/displaylist/detail_6_6-2-62938 | 2026-07-03 | 有赞美业支持美团点评授权、门店一对一绑定、扫码核销、补录商品、关联手艺人业绩、导出订单与美团对账；功能需客户成功报名且部分入口仅总部/区域可见。 | 真实经营证据链是“美团券 -> 收银核销 -> 商品/服务 -> 员工业绩 -> 对账”，本项目应优先读取这条链路，不抢收银端核销按钮。 |
+| 银豹系统接入美团团购：https://blog.pospal.cn/kb/5007 | 2026-07-03 | 银豹支持美团团购授权、更新同步美团项目、关联银豹商品、PC/Android 收银端核销；入账金额和优惠金额有明确计算口径。 | `OfferMapping` 不能只存项目名，还要存活动价、券面额、入账金额、优惠金额和内部商品；否则毛利和净收入会算错。 |
+| BookingMeta 美团-大众点评 API 连接：https://helpcenter.bookingmeta.com/hc/zh-cn/articles/14385452729369-%E4%B8%8E%E7%BE%8E%E5%9B%A2-%E5%A4%A7%E4%BC%97%E7%82%B9%E8%AF%84%E9%80%9A%E8%BF%87API%E8%BF%9E%E6%8E%A5 | 2026-07-03 | 对接需联系美团申请 API、建群拉齐 BD/运营/技术、配置 Sandbox 和 Online、设置报警邮箱/手机号、商品白名单；异常订单比例过高可能导致 API 关闭或商品下架。 | 美团 API 接入应被当成项目制实施，票据要有美团对接人、沙箱验收、报警联系人、商品白名单和异常订单治理字段。 |
+| Shopify REST Admin API 分页：https://shopify.dev/docs/api/admin-rest/usage/pagination | 2026-07-03 | Shopify REST 使用 cursor-based pagination，下一页链接里的 `page_info` 不能被随意改写，分页链接也不建议长期保存。 | 若美团接口返回游标或页码，`SyncRun` 只保存“本批次使用过的游标和下一步状态”，复盘引用同步批次，不把游标当业务主键。 |
+| Stripe API 分页与限流：https://docs.stripe.com/api/pagination 与 https://docs.stripe.com/rate-limits | 2026-07-03 | Stripe 列表接口用 `limit`、`starting_after`、`ending_before`；限流返回 429，应退避重试，且大规模分析操作需要控制请求量。 | 美团同步任务必须有 `rate_limit_policy`、指数退避、最大重试次数和“跳过全量扫表”的保护，避免为做日报压垮接口。 |
+| Fivetran 同步概念：https://fivetran.com/docs/core-concepts/syncoverview | 2026-07-03 | 成熟连接器区分 initial sync、incremental sync、re-sync、rollback sync，并用 cursor 记录同步历史；达到 API 限额时会重排同步。 | v0.1 要区分首次全量、日常增量、退款/撤销回补、人工重拉四类同步，并把 `sync_type` 写入每条复盘证据。 |
+
+### 17.2 `MeituanOnboardingTicket` 字段
+
+| 字段 | 类型 | 必填 | 来源/填写人 | 验收规则 |
+| --- | --- | --- | --- | --- |
+| `ticket_id` | string | 是 | 系统生成 | 全局唯一，后续授权、同步、复盘和任务都引用它。 |
+| `merchant_name` | string | 是 | 老板/运营负责人 | 与美团商家主体、点评门店主体或内部商户主体建立映射；差异必须记录。 |
+| `business_category` | enum | 是 | 实施人员 + 商家确认 | 餐饮、茶饮、烘焙、美业、宠物、休闲娱乐、文旅门票、到店零售等；决定接口候选和后台导出路径。 |
+| `integration_path` | enum: `partner_center_api` / `merchant_backend_export` / `merchant_saas` / `mixed` | 是 | 实施人员 | `partner_center_api` 未获批时不得启动生产 API 同步；`mixed` 必须说明每类数据的权威来源。 |
+| `platform_generation` | enum: `new_partner_center` / `migrated_dianping` / `legacy_dianping` / `unknown` | 是 | 实施人员 | `unknown` 时只能进入导出/人工表试点，不能写“官方 API 已接入”。 |
+| `meituan_contacts` | object | API 路径必填 | 商家/服务商 | 至少记录美团 BD、运营、技术或合作中心联系人中的实际可联系人；没有联系人时标记项目制阻塞。 |
+| `developer_account_id` | string | API 路径必填 | 服务商/自研商家 | 合作中心或开放平台账号；只保存账号 ID，不保存密码。 |
+| `app_or_solution_id` | string | API 路径必填 | 技术负责人 | 对应应用、解决方案或接口能力申请；未审批通过时 `api_status = submitted / blocked / rejected`。 |
+| `oauth_grant_status` | enum: `not_started` / `sandbox_granted` / `online_granted` / `expired` / `revoked` / `scope_missing` | 是 | 授权回调/人工确认 | 非 `online_granted` 时，日报只能引用后台导出或 SaaS 事实，不能引用官方 API 事实。 |
+| `authorized_store_ids` | array | 是 | 授权查询/后台导出 | 每个美团/点评门店都要进入 `StoreMappingCandidate`；未授权门店不得在复盘中被默认为 0。 |
+| `requested_scopes` | array | 是 | 实施人员 | stores、offers、coupons、verifications、refunds、ledger、reviews、promotion 等。 |
+| `approved_scopes` | array | API 路径必填 | 授权查询/合作中心 | 缺少 P0 scope 时生成 `scope_gap` 任务。 |
+| `sandbox_status` | enum: `not_needed` / `not_started` / `testing` / `passed` / `failed` | API 路径必填 | 技术负责人 | 未 `passed` 时不得写入 `source_environment = online`。 |
+| `online_switch_status` | enum: `off` / `partial_whitelist` / `on` / `unknown` | API 路径必填 | 技术负责人 | 商品白名单未覆盖重点项目时，订单/核销只能做抽样验证。 |
+| `alert_contacts` | array | API 路径必填 | 商家/服务商 | 至少记录报警邮箱、手机号、内部 owner；缺失时不允许跑无人值守同步。 |
+| `backend_export_operator` | string | 导出路径必填 | 商家运营 | 记录实际登录后台并导出的人；不保存账号密码、cookie 或短信验证码。 |
+| `merchant_saas_system` | string | SaaS 路径必填 | 商家/实施人员 | 银豹、有赞、客如云、二维火、店发发等；记录版本、导出口和美团授权状态。 |
+| `pii_policy_confirmed` | boolean | 是 | 老板/运营负责人 | 未确认脱敏策略时，含手机号、昵称、评价内容的文件不得进入报告。 |
+| `first_review_target_date` | date | 是 | 运营负责人 | 用于倒排首次同步、对账、字段体检和人工确认。 |
+
+### 17.3 P0 同步作业拆分
+
+第一版只追求“能支撑每日复盘和周会对账”的闭环，不追求覆盖美团后台全部能力。
+
+| 作业 | 前置条件 | 输入 | 输出对象 | 阻塞条件 | 失败时复盘处理 |
+| --- | --- | --- | --- | --- | --- |
+| `grant_probe` | 有 API 授权或后台导出确认 | `ticket_id`、账号、scope、门店范围 | `ConnectorGrant`、`GrantSnapshot` | token 过期、scope 缺失、商家撤销授权、合作中心未审批 | 停止官方 API 同步，生成重授权或补 scope 任务。 |
+| `store_mapping_probe` | 授权门店或后台门店列表可见 | 美团门店 ID、点评门店 ID、门店名、地址、内部门店表 | `StoreMappingCandidate` | 门店同名不同址、一个美团门店对应多个内部门店、旧点评门店迁移不明 | 门店维度结论降级，只保留全商户汇总。 |
+| `offer_mapping_probe` | 项目/团购券列表可见，或 SaaS 已同步项目 | 团购套餐、代金券、次卡、门票、内部商品/服务 | `OfferMapping` | 项目未绑定内部商品、券面额/活动价/入账金额缺失、商品白名单未开 | 不输出毛利和商品表现结论，只输出核销事实。 |
+| `coupon_status_sync` | P0 券码或订单查询能力可用 | 日期窗口、门店、项目、券状态 | `CouponStatusSnapshot` | 接口无权限、分页中断、后台只给汇总 | 只引用成功页；缺页进入 `partial_success`。 |
+| `verification_sync` | 核销记录来自 API、后台导出或 SaaS | 核销时间窗、门店、项目、券数、金额、操作员 | `Verification` | 核销时间和账单日期口径不一致、撤销状态缺失 | 核销 GMV 可输出，净收入和门店责任降级。 |
+| `refund_cancel_sync` | 退款/撤销/反结账记录可见 | 退款完成时间、撤销时间、关联券码或订单 | `Refund`、`Verification.cancel_status` | 历史退款回补窗口不足、撤销原因缺失 | 历史日报标注回补重算；未完成回补时不输出退款率定论。 |
+| `settlement_ledger_sync` | 账单下载、商品对账或 SaaS 对账可用 | 账单日期、商家实收、平台费用、补贴、项目 | `SettlementLedger` | T+1/T+3 账单未生成、账单与核销不匹配 | 净收入标为强假设，生成财务对账任务。 |
+| `review_service_sync` | 评价/服务分析可导出 | 评分、评价摘要、回复状态、服务标签 | `ReviewSignal` | 评价内容含个人信息、标签口径不明 | 只做服务异常线索，需店长/客服人工确认。 |
+| `promotion_signal_sync` | 点金/门店推广/营销分析可导出 | 消耗、曝光、点击、入店、下单、活动效果 | `PromotionPerformance` | 日期口径与核销不一致、计划 ID 不可见 | 只输出投流事实和趋势，不写确定成交归因。 |
+
+### 17.4 复盘前 `MeituanSyncHealth` 输出
+
+每日经营复盘读取美团证据前，连接器必须先产出同步健康对象。它的用途是防止“后台导出缺页、门店没映射、账单未生成、退款滞后”被 AI 写成确定经营结论。
+
+| 字段 | 通过值 | 失败值 | 失败时复盘动作 |
+| --- | --- | --- | --- |
+| `grant_status` | `active`、`backend_export_confirmed` 或 `merchant_saas_confirmed` | `expired`、`revoked`、`scope_missing`、`unknown` | 停止对应来源结论；生成授权修复任务。 |
+| `source_mix_declared` | true | false | 不允许把 API、后台导出和 SaaS 数据合并成单一事实。 |
+| `store_mapping_coverage` | `>= 0.95`，且重点门店 100% 映射 | `< 0.95` 或重点门店未映射 | 门店排行、店长责任和门店承接结论降级。 |
+| `offer_mapping_coverage` | 重点团购项目 100% 映射，长尾项目可待确认 | 重点项目未映射 | 不输出项目毛利、套餐优化、商品表现结论。 |
+| `coupon_sync_completeness` | 所有分页/导出文件成功，或缺口可解释 | 分页中断、文件缺失、时间窗不连续 | 只引用成功窗口；缺口进入数据质量任务。 |
+| `verification_ledger_match_rate` | 抽样或全量对账 `>= 0.98` | `< 0.98` 或无法对账 | 核销 GMV 可保留，净收入和财务结论降级。 |
+| `refund_backfill_ready` | 近 14-30 天退款/撤销回补完成 | 未回补或只有当日退款 | 退款率、净收入和历史趋势标注“待回补”。 |
+| `settlement_freshness` | 账单已覆盖目标营业日，或明确 T+N 延迟 | 账单为空且原因不明 | 不输出“商家实收为 0”；生成财务补账单任务。 |
+| `promotion_metric_confirmed` | 投手确认消耗、曝光、点击、转化口径 | 未确认或只有汇总截图 | 投流复盘只列消耗事实，不输出 ROI 和归因结论。 |
+| `pii_scrubbed` | true | false | 阻止报告生成，先脱敏手机号、昵称、评价原文和明文券码。 |
+| `write_actions_disabled` | true | false | 阻止同步运行；本项目不得自动核销、撤销、退款或改预算。 |
+
+### 17.5 第一版交付物验收
+
+一个三门店餐饮或美业商家完成美团 P0 接入时，交付物不能只是一句“美团数据接好了”，而应至少包含以下证据包：
+
+| 验收物 | 最低内容 | 谁验收 | 不通过时处理 |
+| --- | --- | --- | --- |
+| 授权/导出证据包 | `ticket_id`、接入路径、授权账号或后台导出操作者、门店范围、scope、授权/导出时间、截图或回调 hash。 | 老板/运营负责人 | 不允许生成确定性美团日报；先补授权或导出确认。 |
+| 美团-内部门店映射表 | 美团门店 ID、点评门店 ID、门店名、地址、内部门店 ID、确认人、确认时间、`mapping_status`。 | 运营负责人/店长 | 未映射门店进入待确认池，门店排名降级。 |
+| 项目/券-内部商品映射表 | 团购项目 ID、项目名、券类型、券售价、券面额、入账金额、内部商品/服务、毛利规则、白名单状态。 | 运营/财务/店长 | 不输出毛利、套餐优化或商品表现结论。 |
+| 核销事实包 | 目标营业日的核销明细、撤销状态、核销金额、券数、门店、项目、来源文件或接口批次。 | 运营负责人 | 缺分页或缺文件时标记 `partial_success`。 |
+| 退款/撤销回补包 | 近 14-30 天退款、撤销、反结账记录及其关联订单/券。 | 财务/运营 | 历史净收入和退款率降级为强假设。 |
+| 账单对账包 | 账单日期、商家实收、平台费用、补贴、核销张数/金额匹配结果、差异原因。 | 财务 | 生成财务对账任务，不输出净收入定论。 |
+| 同步批次日志 | `sync_type`、时间窗、分页游标、成功页数、失败页数、重试次数、限流退避、原始文件 hash。 | 技术负责人 | 复盘只引用成功批次；失败批次生成修复任务。 |
+| 复盘引用样例 | 至少 3 条结论，每条写明来源对象、时间窗、置信度、人工确认点和下一步任务。 | 老板/代运营负责人 | 没有证据链的结论不得进入日报。 |
+
+第一版通过标准：接入后第一份日报可以回答“昨天美团核销 GMV、核销券数、退款/撤销、商家实收、门店异常和项目映射缺口分别来自哪些接口、后台导出文件、SaaS 记录、同步批次和人工确认点”。如果只能回答总金额，不能追到授权、门店、项目、分页、账单和源快照，则该连接器仍处于试点未验收状态。
+
+### 17.6 复盘引用样例
+
+| 复盘结论 | 可用证据 | 置信度 | 人工确认点 | 生成任务 |
+| --- | --- | --- | --- | --- |
+| “A 店 2026-07-02 美团核销 GMV 环比下降 18%，主要来自 99 元双人套餐核销张数下降。” | `Verification` 明细、`OfferMapping`、门店映射、同步批次日志。 | high，前提是 `verification_ledger_match_rate >= 0.98`。 | 店长确认当天是否有排队、缺货、员工承接或套餐停售。 | 店长在次日 12:00 前补充门店承接原因；运营检查套餐页是否被下架或曝光下降。 |
+| “美团核销 GMV 没降，但商家实收下降，可能来自平台费用、补贴口径或退款回补。” | `SettlementLedger`、退款/撤销回补包、核销事实包。 | medium，账单 T+N 延迟或退款窗口未完成时降级。 | 财务确认账单日、结算周期、平台补贴和手续费口径。 | 财务在本周五前完成核销-账单差异对账。 |
+| “点金推广消耗上升但核销未同步提升，不能直接判定投流无效。” | `PromotionPerformance`、`TrafficSignal`、`Verification` 汇总。 | medium/low，除非投手确认推广转化口径和归因窗口。 | 投手确认出价、预算、推广位置、转化目标和美团后台归因口径。 | 投手检查计划和门店质量指标；复盘层只给暂停/加码建议草稿。 |
+| “某美团项目无法计算毛利。” | 项目列表中存在 `offer_mapping_status = unmapped` 或缺少入账金额。 | high。 | 运营和财务确认该项目对应内部商品、服务耗材、入账金额和毛利规则。 | 创建项目映射任务，未完成前所有毛利结论屏蔽。 |
+
+### 17.7 本项目第一版边界
+
+- 允许：读取或导入门店、项目、券状态、核销、退款/撤销、账单、评价、推广报表；保存原始证据；映射到统一经营对象；生成复盘结论、置信度、人工确认问题和任务。
+- 允许但降级：在官方 API 不可用时，由商家本地登录后台导出报表；连接器只辅助下载、截图和字段体检，不保存登录凭证，不抓取不可见数据。
+- 禁止：自动核销、自动撤销核销、自动退款、自动改推广预算、自动改团购项目、自动回复评价、保存明文券码、保存手机号、保存账号密码/cookie/验证码。
+- 暂缓：把美团搜索、评价、流量或推广指标写成确定成交归因；只有在平台提供清晰归因链路且投手/运营确认口径后，才能升级为强证据。
