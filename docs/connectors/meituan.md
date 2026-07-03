@@ -572,3 +572,175 @@ src/connectors/meituan/
 - 允许但降级：在官方 API 不可用时，由商家本地登录后台导出报表；连接器只辅助下载、截图和字段体检，不保存登录凭证，不抓取不可见数据。
 - 禁止：自动核销、自动撤销核销、自动退款、自动改推广预算、自动改团购项目、自动回复评价、保存明文券码、保存手机号、保存账号密码/cookie/验证码。
 - 暂缓：把美团搜索、评价、流量或推广指标写成确定成交归因；只有在平台提供清晰归因链路且投手/运营确认口径后，才能升级为强证据。
+
+## 18. 2026-07-03 实施补强：v0.1 数据契约
+
+本节承接 17.1 的资料核验，把美团连接器第一版落到可实现的数据契约。目标是让后续代码不需要重新解释“美团数据接入”这句话：每个输入文件、API 批次或 SaaS 导出，都先进入预检、映射、同步健康和复盘引用四个步骤。任何一步缺证据，都生成任务，而不是让 AI 在日报里补想象。
+
+### 18.1 来源权威矩阵
+
+同一个经营对象可能同时来自美团官方 API、商家后台导出和收银/SaaS。第一版不做自动“谁覆盖谁”，而是按对象记录权威来源和降级规则。
+
+| 对象 | P0 首选来源 | 可接受替代来源 | 复盘可写结论 | 降级或阻断条件 |
+| --- | --- | --- | --- | --- |
+| `Store` | 官方授权门店或商家后台门店列表 | 收银/SaaS 门店映射表 | 可以做门店维度核销和账单汇总 | 门店名称相同但地址不同，或授权门店缺失重点门店时，门店排行阻断。 |
+| `Offer` | 团购项目/券/代金券列表 | 银豹、有赞等 SaaS 同步项目 | 可以做项目核销、券种表现和映射缺口 | 缺券售价、券面额、入账金额或内部商品映射时，毛利结论阻断。 |
+| `CouponStatus` | 团购券查询或后台券状态导出 | SaaS 验券记录 | 可以说明券状态链路和异常券 | 只有汇总数、无券或订单粒度时，不能做撤销/退款追溯。 |
+| `Verification` | 核销明细 API 或后台核销明细 | 收银核销单据 | 可以计算核销券数、核销 GMV、门店核销趋势 | 缺核销时间、门店、项目或撤销状态时，净收入和责任归因降级。 |
+| `RefundCancel` | 退款/撤销核销明细 | 收银退货、反结账、财务红冲 | 可以重算退款率和历史净收入 | 回补窗口少于 14 天时，退款趋势只标注为待回补。 |
+| `SettlementLedger` | 账单下载、商品对账文件 | SaaS 入账对账、财务表 | 可以计算商家实收、平台费、补贴和差异 | 账单 T+N 未生成或核销金额不匹配时，净收入结论降级为强假设。 |
+| `ReviewSignal` | 美团评价/服务分析导出 | 客服表、门店异常表 | 可以作为服务异常线索 | 含明文手机号、昵称、评价原文未脱敏时，报告生成阻断。 |
+| `PromotionSignal` | 点金/营销/流量分析导出 | 投手手工日报 | 可以说明消耗、曝光、点击和趋势 | 未确认归因窗口和转化口径时，不输出 ROI 或投流有效性定论。 |
+
+### 18.2 导入前预检清单
+
+每个美团来源在进入语义层前都必须通过预检。预检失败时，文件仍可保存为 `SourceSnapshot`，但不得进入确定性复盘结论。
+
+| 预检项 | 通过标准 | 失败任务 | 负责人 |
+| --- | --- | --- | --- |
+| 来源身份 | 能说明 `source_type` 是 `partner_center_api`、`merchant_backend_export`、`merchant_saas` 或 `manual_csv`。 | `meituan_source_identity_missing` | 实施人员 |
+| 时间窗口 | 有明确开始时间、结束时间、导出/同步时间和营业日归属。 | `meituan_time_window_confirm` | 运营 |
+| 门店字段 | 至少有美团/点评门店 ID、门店名、或可映射到内部门店的稳定字段。 | `meituan_store_mapping_required` | 运营/店长 |
+| 项目字段 | 核销和账单类数据至少有项目名、券类型、券价或内部项目映射之一。 | `meituan_offer_mapping_required` | 运营/财务 |
+| 金额字段 | 金额单位、币种、券面额、商家实收、平台费不能混在同一列。 | `meituan_amount_semantics_confirm` | 财务 |
+| 状态字段 | 券状态、核销状态、退款状态、撤销状态需要可枚举。 | `meituan_status_mapping_required` | 运营 |
+| 分页完整性 | API 页数、导出文件数量、后台筛选截图和 hash 能互相对应。 | `meituan_partial_sync_review` | 技术负责人 |
+| PII 脱敏 | 手机号、券码、昵称、评价原文、地址等已脱敏或被标记为不可进入报告正文。 | `meituan_pii_scrub_required` | 合规/运营 |
+| 写能力关闭 | 本项目运行配置明确禁止核销、撤销、退款、改预算、回复评价。 | `meituan_write_guard_required` | 技术负责人 |
+
+### 18.3 语义对象字段契约
+
+以下字段是第一版最小对象契约。后续如果实现代码，应先按这些对象接收 API、后台导出和 SaaS 数据，再映射到 `docs/semantic-layer/core-entities.md` 定义的统一对象。
+
+#### 18.3.1 `MeituanStoreMapping`
+
+| 字段 | 类型 | 必填 | 来源 | 口径 |
+| --- | --- | --- | --- | --- |
+| `mapping_id` | string | 是 | 内部生成 | 一条门店映射记录。 |
+| `meituan_shop_id` | string | 否 | 官方 API / 后台 / SaaS | 美团门店 ID；拿不到时必须说明原因。 |
+| `dianping_shop_id` | string | 否 | 官方 API / 后台 / 旧平台 | 点评门店 ID；迁移商家必须保留。 |
+| `merchant_store_id` | string | 是 | 商家内部门店表 | 统一门店 ID。 |
+| `source_store_name` | string | 是 | 来源系统 | 来源门店名。 |
+| `source_store_address` | string | 否 | 来源系统 | 用于同名门店冲突判断。 |
+| `mapping_status` | enum | 是 | 规则 + 人工 | `confirmed`、`probable`、`conflict`、`unmapped`。 |
+| `confirmed_by` | string | 条件必填 | 运营/店长 | `confirmed` 时必填。 |
+| `source_snapshot_id` | string | 是 | 来源快照 | 指向门店列表或映射表证据。 |
+
+#### 18.3.2 `MeituanOfferMapping`
+
+| 字段 | 类型 | 必填 | 来源 | 口径 |
+| --- | --- | --- | --- | --- |
+| `offer_mapping_id` | string | 是 | 内部生成 | 一条美团项目到内部项目的映射。 |
+| `meituan_offer_id` | string | 否 | 官方 API / 后台 | 团购项目、代金券、次卡或门票 ID。 |
+| `offer_name` | string | 是 | 来源系统 | 页面或 API 中的项目名。 |
+| `offer_type` | enum | 是 | 来源系统 + 人工 | `package`、`voucher`、`times_card`、`ticket`、`other`。 |
+| `sale_price_cent` | integer | 否 | 美团/后台/SaaS | 用户购买价格。 |
+| `face_value_cent` | integer | 否 | 美团/后台/SaaS | 代金券券面额或项目标价。 |
+| `settlement_amount_cent` | integer | 否 | 账单/SaaS/财务 | 商家预计入账金额；缺失时不得输出净收入。 |
+| `merchant_offer_id` | string | 条件必填 | POS/ERP/人工 | 内部商品、服务或套餐 ID；做毛利时必填。 |
+| `margin_rule_id` | string | 条件必填 | 财务/老板确认 | 输出毛利或 ROI 时必填。 |
+| `whitelist_status` | enum | 否 | API 项目实施 | `not_needed`、`pending`、`enabled`、`missing`。 |
+| `mapping_status` | enum | 是 | 规则 + 人工 | `confirmed`、`probable`、`conflict`、`unmapped`。 |
+
+#### 18.3.3 `MeituanVerificationFact`
+
+| 字段 | 类型 | 必填 | 来源 | 口径 |
+| --- | --- | --- | --- | --- |
+| `verification_id` | string | 是 | 内部生成 | 一次核销事实。 |
+| `source_type` | enum | 是 | 同步批次 | `api`、`backend_export`、`merchant_saas`、`manual_csv`。 |
+| `meituan_order_id` | string | 否 | 美团/后台/SaaS | 订单或券所属订单 ID；缺失时不能做订单级对账。 |
+| `coupon_hash` | string | 否 | 脱敏处理 | 券码 hash；禁止保存明文券码。 |
+| `merchant_store_id` | string | 是 | 门店映射 | 统一门店 ID。 |
+| `offer_mapping_id` | string | 是 | 项目映射 | 统一项目映射。 |
+| `verified_at` | datetime | 是 | 来源系统 | 核销发生时间，不等同于账单日期。 |
+| `business_date` | date | 是 | 规则生成 | 商家营业日，用于日报。 |
+| `verification_amount_cent` | integer | 是 | 来源系统 | 核销金额；需标明是否含平台补贴。 |
+| `coupon_count` | decimal | 是 | 来源系统 | 核销券数，允许次卡或多券拆分。 |
+| `operator_id` | string | 否 | POS/SaaS/后台 | 前台、店长、收银员或系统操作人。 |
+| `cancel_status` | enum | 是 | 退款/撤销回补 | `none`、`cancelled`、`partially_cancelled`、`unknown`。 |
+| `evidence_level` | enum | 是 | 规则生成 | `single_source`、`platform_and_saas_matched`、`ledger_matched`。 |
+
+#### 18.3.4 `MeituanSettlementLedgerLine`
+
+| 字段 | 类型 | 必填 | 来源 | 口径 |
+| --- | --- | --- | --- | --- |
+| `ledger_line_id` | string | 是 | 内部生成 | 一条账单或商品对账行。 |
+| `ledger_date` | date | 是 | 账单/后台/SaaS | 账单归属日，可能晚于核销日。 |
+| `merchant_store_id` | string | 是 | 门店映射 | 统一门店 ID。 |
+| `offer_mapping_id` | string | 否 | 项目映射 | 商品对账可填；汇总账单可为空。 |
+| `gross_verification_amount_cent` | integer | 否 | 账单/后台 | 账单侧核销或成交金额。 |
+| `merchant_receivable_cent` | integer | 否 | 账单/财务 | 商家应收或实收。 |
+| `platform_fee_cent` | integer | 否 | 账单/财务 | 平台服务费、佣金或技术服务费。 |
+| `platform_subsidy_cent` | integer | 否 | 账单/财务 | 平台补贴。 |
+| `settlement_status` | enum | 是 | 来源系统 | `pending`、`settled`、`reconciled`、`disputed`、`unknown`。 |
+| `matched_verification_rate` | decimal | 否 | 对账规则 | 账单与核销匹配率；低于 0.98 时净收入降级。 |
+
+### 18.4 同步健康对象样例
+
+日报和周会报告应先读取同步健康对象，再决定能不能使用美团证据。下面是字段示例，不代表必须使用 JSON 存储。
+
+```json
+{
+  "connector": "meituan",
+  "merchant_id": "m_10001",
+  "business_date": "2026-07-02",
+  "source_mix_declared": true,
+  "grant_status": "backend_export_confirmed",
+  "store_mapping_coverage": 1.0,
+  "offer_mapping_coverage": 0.86,
+  "coupon_sync_completeness": "complete",
+  "verification_ledger_match_rate": 0.991,
+  "refund_backfill_days": 30,
+  "settlement_freshness": "t_plus_1_ready",
+  "promotion_metric_confirmed": false,
+  "pii_scrubbed": true,
+  "write_actions_disabled": true,
+  "blocking_quality_issue_ids": [],
+  "downgrade_reasons": [
+    "offer_mapping_coverage below 0.95: block margin conclusions",
+    "promotion metric not confirmed: block ROI conclusions"
+  ]
+}
+```
+
+### 18.5 质量规则到任务的映射
+
+质量规则必须直接生成行动分派，不能只停留在报告提示。
+
+| 规则 ID | 触发条件 | 阻断范围 | 任务标题 | 负责人角色 | 验收标准 |
+| --- | --- | --- | --- | --- | --- |
+| `MEITUAN_AUTH_SCOPE_MISSING` | P0 scope 缺少门店、项目、券、核销、退款或账单之一。 | 官方 API 事实 | 补齐美团接口权限或改走后台导出 | 技术负责人/美团对接人 | 授权查询显示 scope 已补齐，或实施票据改为导出路径。 |
+| `MEITUAN_STORE_UNMAPPED` | 重点门店未确认映射。 | 门店排行、店长责任 | 确认美团门店与内部门店映射 | 运营/店长 | `mapping_status = confirmed`，且有确认人和确认时间。 |
+| `MEITUAN_OFFER_UNMAPPED` | 重点项目缺内部商品、入账金额或毛利规则。 | 毛利、ROI、套餐优化 | 补齐美团项目到内部商品映射 | 运营/财务 | 重点项目 100% 有 `merchant_offer_id` 和入账口径。 |
+| `MEITUAN_LEDGER_NOT_READY` | 账单未生成、账单日期不覆盖目标营业日或匹配率低。 | 净收入、财务结论 | 完成美团核销与账单对账 | 财务 | `matched_verification_rate >= 0.98`，差异原因已记录。 |
+| `MEITUAN_REFUND_BACKFILL_SHORT` | 退款/撤销回补少于 14 天。 | 退款率、历史趋势 | 回补美团退款和撤销核销记录 | 运营/财务 | 近 14-30 天回补完成，历史结论标注重算。 |
+| `MEITUAN_PROMOTION_UNCONFIRMED` | 推广数据只有截图或投手未确认口径。 | ROI、投流有效性 | 确认点金/营销指标口径 | 投手 | 消耗、曝光、点击、转化窗口和计划 ID 已确认。 |
+| `MEITUAN_PII_UNSCRUBBED` | 导出文件含明文手机号、券码、昵称、评价原文或地址。 | 报告生成 | 脱敏美团导出文件 | 运营/合规 | 明文字段已 hash、移除或仅留原系统链接。 |
+| `MEITUAN_WRITE_GUARD_OFF` | 配置允许核销、撤销、退款、改预算或回复评价。 | 全部同步 | 关闭美团写操作配置 | 技术负责人 | 配置审计显示所有高风险写能力为 false。 |
+
+### 18.6 最小日报引用规则
+
+美团证据进入每日经营复盘时，报告只能引用通过健康检查的对象。第一版报告生成器应按以下规则取数：
+
+1. 核销 GMV 使用 `MeituanVerificationFact.verification_amount_cent`，但必须同时引用 `source_snapshot_id`、`sync_run_id`、门店映射和项目映射。
+2. 净收入使用 `MeituanSettlementLedgerLine.merchant_receivable_cent`，但只有在账单覆盖目标营业日且 `matched_verification_rate >= 0.98` 时可写成已证实结论。
+3. 退款率使用退款/撤销回补后的金额和券数；回补窗口不足时只能写“待回补假设”，不能写确定趋势。
+4. 门店异常必须同时满足门店映射已确认和目标门店数据完整；否则只写全店汇总，不派店长责任。
+5. 套餐或项目优化建议必须有 `OfferMapping` 和毛利规则；只有核销事实时，只能提出“补项目映射”任务。
+6. 推广消耗、曝光、点击可以作为投流事实；没有归因窗口和转化口径时，不得直接写“投流无效”或“投流带来核销”。
+7. 评价和服务分析只能作为服务异常线索；涉及用户个人信息的文本默认不进报告正文。
+
+### 18.7 首个商家试点验收样例
+
+以三门店美业商家为例，第一版试点不要求自动跑通官方 API，但要求能完成一次可审计的美团日报：
+
+| 步骤 | 输入 | 产出 | 通过标准 |
+| --- | --- | --- | --- |
+| 系统盘点 | 美团后台、银豹/有赞、财务账单、门店表 | `MeituanOnboardingTicket` | 接入路径、商家主体、门店范围、负责人和 PII 策略已确认。 |
+| 后台导出 | 昨日核销、近 30 天退款/撤销、账单、项目列表、评价/推广报表 | `SourceSnapshot` | 每个文件有导出人、筛选条件、截图、hash 和时间窗口。 |
+| 字段体检 | 导出文件与 SaaS 文件 | `DataQualityIssue` | 关键字段缺失生成任务；通过文件进入映射。 |
+| 门店/项目映射 | 美团门店、项目、内部商品/服务、入账金额 | `MeituanStoreMapping`、`MeituanOfferMapping` | 重点门店 100%、重点项目 100% 确认；长尾项目可待确认。 |
+| 核销/账单对账 | 核销明细、账单、SaaS 入账记录 | `MeituanVerificationFact`、`MeituanSettlementLedgerLine` | 核销金额与账单匹配率不低于 0.98；差异写入任务。 |
+| 复盘生成 | 同步健康对象、核销、退款、账单、评价/推广线索 | 美团日报证据段 + 任务清单 | 每条结论都有来源、置信度、人工确认点和负责人。 |
+
+试点通过后，下一步才考虑把官方 API 路径接入代码；未通过时继续使用后台导出或商家 SaaS 路径补证据，不能为了“接 API”跳过门店、项目、账单和退款回补。
