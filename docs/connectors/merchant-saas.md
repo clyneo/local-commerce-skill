@@ -1,6 +1,6 @@
 # 商家已有 ERP / 收银 / SCRM / 飞书表格连接器调研
 
-更新时间：2026-06-30  
+更新时间：2026-07-11
 核验范围：飞书开放平台多维表格与电子表格、企业微信客户联系 API、银豹开放平台、客如云开放平台、金蝶云开放平台、微盟云、有赞云公开资料、Square/Google Sheets/Fivetran 等成熟 API 与连接器实践。
 
 ## 1. 结论
@@ -456,5 +456,132 @@ src/connectors/merchant-saas/
 | `customer_source_signals` | SCRM、表格、口述、活动码和平台辅助来源。 |
 | `margin_rules` | 成本、费用、佣金和毛利确认规则。 |
 | `data_quality_issues` | 授权、字段、PII、映射、限流、成本和归因异常。 |
+
+## 14. 2026-07-11 实施补强：首个商家系统接入票据与日报门禁
+
+本节把商家已有 SaaS 连接器从“能接哪些系统”推进到“第一家本地生活商家当天怎么落地”。商家侧系统不是本项目的新后台，而是平台事实之外的校验层：POS 证明真实到店和收银，ERP/财务证明成本和结算，SCRM 证明线索承接，飞书/表格证明人工确认。第一版接入的目标不是把所有系统 API 一次性打通，而是让一份每日经营复盘能清楚回答：昨天哪些平台成交已经被门店真实承接，哪些收入有账单和成本支撑，哪些客户来源只是口述或表格登记，哪些异常应该派给店长、财务、客服、私域负责人或老板确认。
+
+### 14.1 本轮外部核验
+
+| 来源 | 核验日期 | 关键事实 | 对本项目的落地约束 |
+| --- | --- | --- | --- |
+| 飞书多维表格查询记录：https://open.feishu.cn/document/docs/bitable-v1/app-table-record/search | 2026-07-11 | 官方查询记录接口按 `app_token`、`table_id` 和分页读取记录，公开资料显示单次最多 500 行。 | 人工来源表、达人台账和门店异常表要保存表 ID、字段版本、视图、`record_id`、分页状态和维护人，不能只把表格导出成匿名 CSV。 |
+| 企业微信客户详情官方文档：https://open.work.weixin.qq.com/api/doc/90001/90143/92265 | 2026-07-11 | 客户联系 API 受企业、应用、可见成员和客户联系权限限制；跟进人过多时需要 cursor 分页获取。 | SCRM 数据必须记录可见员工范围和 cursor；“接口没返回客户”不能直接解释为没有线索，可能是应用不可见或权限不足。 |
+| 银豹销售单据 API：https://pospal.cn/openplatform/ticketapi.html | 2026-07-11 | 销售单据支持按序列号、uid、分页、会员单据、退货关联和网单号查询；返回字段包含收银员、会员、外部订单号、网单号、支付方式、商品条目、利润、作废状态；分页查询需要使用返回的 `postBackParameter`。 | POS 是核销、收银员、项目毛利和外部订单匹配的核心证据；同步必须保存 `ticket_uid`、`sn`、`externalOrderNo`、`webOrderNo`、`invalid`、退货关联和分页回传参数。 |
+| 客如云第三方数据监管/数据分析：https://open.keruyun.com/docs/zh/iSmaHIMBQmWK-9w52bLp.html?b=cater | 2026-07-11 | 公开文档把拉取门店店内营业订单明细作为数据分析场景，常见流程是先取订单列表再取订单详情，并可结合消息推送补变更。 | 餐饮商家接入时，订单列表只能作为索引，日报引用前要补订单详情；推送只能补变更，日终复盘仍以可重放批量同步为准。 |
+| 微盟接口调用和消息推送服务收费规则：https://help.weimob.com/os/article/7944 | 2026-07-11 | 微盟云把 OpenAPI 和消息推送列为开放能力，商品、订单、积分等变更可推送；接口调用和消息推送有免收额度、计费和充值包规则。 | 接入清单必须记录 SaaS API 套餐、剩余额度、消息推送是否开通和费用 owner；额度不足要降级为导出/表格路径。 |
+| 有赞云 API 服务费规则：https://doc.youzanyun.com/resource/doc/3493 | 2026-07-11 | 有赞云 API 能力和消息能力存在套餐、服务费或额度约束。 | 有赞商家不能默认无限同步订单、会员和券码；同步频率要按套餐与日报时点设计，并在成本超限时生成续费或降频任务。 |
+| Google Sheets API limits：https://developers.google.com/workspace/sheets/api/limits | 2026-07-11 | Google Sheets API 对读写请求有按项目和用户的每分钟限额，超限返回 429，官方建议指数退避；单次请求处理超过 180 秒会超时。 | 表格连接器要批量读取、限流、退避和快照化；不能把在线表格当实时交易数据库，也不能为了复盘高频轮询。 |
+| Fivetran Connector SDK 状态管理：https://fivetran.com/docs/connector-sdk/connector-sdk-concepts/state-management | 2026-07-11 | 成熟连接器用 state/cursor/checkpoint 记录同步进度；分页或批次边界适合 checkpoint；不同端点应有独立 cursor；state 中不应存 token、密码或 PII。 | 本项目 `SyncRun` 必须拆分各系统、各对象、各门店的游标和 checkpoint，保存失败页和可重放状态；敏感凭证不进入同步状态。 |
+
+### 14.2 `MerchantSystemsOnboardingTicket`
+
+首个商家接入先填系统票据。它的作用是阻止“先写日报、再找证据”的倒序工作，也阻止把平台成交、POS 收银、SCRM 来源和人工口述混成一个成交来源。
+
+| 字段 | 必填 | 示例 | 验收标准 |
+| --- | --- | --- | --- |
+| `ticket_id` | 是 | `merchant_saas_20260711_001` | 唯一，后续授权、导出、同步、字段体检、日报引用和任务都能回到该票据。 |
+| `merchant_id` | 是 | `m_10001` | 与统一经营对象中的商家一致。 |
+| `business_type` | 是 | `beauty`、`restaurant`、`fitness`、`parenting` | 决定 POS、预约、项目毛利和员工承接字段。 |
+| `stores_in_scope` | 是 | 门店 ID、门店名、地址、店长 | 目标门店必须 100% 列出；同名门店必须填地址或内部编码。 |
+| `pos_systems` | 条件必填 | 银豹、客如云、二维火、店发发、自研 POS | 有 POS 时必须记录门店凭证、可见门店、销售单据、退货、外部订单号和收银员字段是否可取。 |
+| `erp_finance_systems` | 条件必填 | 金蝶、用友、财务表、老板毛利表 | 只要日报要谈毛利、净收入或 ROI，就必须记录成本、费用、结算和确认人来源。 |
+| `scrm_systems` | 条件必填 | 企业微信、微盟、有赞、会员系统、预约系统 | 只要日报要谈客户来源、线索承接或复购，就必须记录可见员工、客户联系权限和脱敏策略。 |
+| `manual_tables` | 是 | 飞书多维表、飞书电子表格、Excel、Google Sheets | 记录文档/表 ID、字段 owner、更新时间字段、确认人字段和字段变更处理方式。 |
+| `platform_binding_status` | 是 | 抖音/美团/小红书是否已接入 POS 或 SaaS | 明确平台券码、网单号、外部订单号是否能和 POS 单据匹配。 |
+| `pii_policy` | 是 | 手机 hash、微信号不入库、聊天原文不进报告 | 明文手机号、微信号、地址、聊天记录、健康咨询内容不能进入复盘正文。 |
+| `write_guard` | 是 | `pos_refund=false; erp_voucher=false; wecom_message=false; member_points=false` | 所有影响资金、库存、履约、客户触达和会员权益的写能力必须关闭。 |
+| `daily_review_date_window` | 是 | 自然日或营业日边界，T+1/T+3 回补规则 | 未确认营业日边界时，跨平台比较只能标记为中低置信度。 |
+| `acceptance_owners` | 是 | 老板、运营、店长、财务、客服、私域负责人 | 每类证据至少有一个验收人；无人验收的数据只能作待确认线索。 |
+
+票据通过标准很直接：至少存在一条可审计的商家侧事实链路，且它能补平台后台拿不到的信息。例如美业商家的美团核销进入银豹或有赞后，POS 单据能提供服务项目、手艺人、入账金额、会员 hash 和收银员；餐饮商家的抖音团购进入客如云后，订单详情能提供桌号、就餐人数、支付方式、退单和门店；私域团队用企微和飞书登记来源时，记录要有客户 hash、来源类型、维护人、确认时间和门店/项目关联。只有平台汇总截图、没有商家侧票据时，本连接器不能把结论升级为“真实到店已证实”。
+
+### 14.3 P0 取数顺序
+
+| 顺序 | 动作 | 最低输入 | 产出对象 | 失败时任务 |
+| --- | --- | --- | --- | --- |
+| 1 | 填系统票据和写能力护栏 | 商家系统清单、负责人、PII 策略 | `MerchantSystemsOnboardingTicket` | `MERCHANT_SYSTEMS_INVENTORY_MISSING` |
+| 2 | 读取门店和员工/收银员基础资料 | POS/ERP/SCRM 门店、员工、可见范围 | `StoreMappingCandidate`、`StaffMappingCandidate` | `MERCHANT_STORE_MAPPING_REQUIRED` |
+| 3 | 读取商品/服务/套餐映射 | POS 商品、平台套餐、ERP 成本项、人工毛利表 | `OfferMappingCandidate`、`MarginRuleCandidate` | `MERCHANT_OFFER_MARGIN_MISSING` |
+| 4 | 同步或导入昨日销售单据 | POS 销售单据、支付方式、外部订单号、退货/作废状态 | `MerchantOrder`、`MerchantRefund`、`SourceSnapshot` | `MERCHANT_POS_ORDERS_INCOMPLETE` |
+| 5 | 回补退款、退货、反结账和财务重算 | POS 退货、ERP 红冲、账单、成本更新 | `Refund`、`CostItem`、`SettlementAdjustment` | `MERCHANT_REFUND_BACKFILL_SHORT` |
+| 6 | 读取 SCRM/预约/来源登记 | 企微客户、客户群、预约表、飞书来源表 | `CustomerSourceSignal`、`Appointment` | `MERCHANT_SOURCE_SIGNAL_UNVERIFIED` |
+| 7 | 执行字段体检和 PII 扫描 | API 响应、导出文件、表格字段 | `DataQualityIssue`、脱敏报告 | `MERCHANT_PII_OR_FIELD_BLOCKED` |
+| 8 | 生成商家侧同步健康对象 | 上述对象、游标、截图、hash、字段版本 | `MerchantSaasSyncHealth` | `MERCHANT_DAILY_REVIEW_BLOCKED` |
+
+这套顺序要求实施人员先证明“门店、项目、订单、退款、成本、来源”能被追踪，再让 AI 组织复盘。若 POS 订单缺外部订单号，仍可作为商家侧收银事实，但不能和抖音、美团、小红书订单强绑定；若 ERP 成本缺失，日报可以写核销和收入，不能写毛利线或投流 ROI；若 SCRM 来源只有客户口述，最多写辅助信号，不能写确定归因。
+
+### 14.4 `MerchantSaasSyncHealth`
+
+日报读取商家已有系统数据前，先生成同步健康对象。它的目的不是做漂亮状态页，而是给复盘模板一个硬门禁：通过的字段可以写已证实结论，降级的字段只能写强假设，阻断的字段只能生成任务。
+
+| 字段 | 通过值 | 降级 / 阻断值 | 复盘动作 |
+| --- | --- | --- | --- |
+| `inventory_confirmed` | true | false | 未盘点系统时，不输出商家侧事实结论。 |
+| `write_guard_passed` | true | false | 写能力未关闭时，阻断本连接器进入日报。 |
+| `store_mapping_rate` | `1.0` for target stores | `< 1.0` | 不输出门店排行、店长责任和门店承接判断。 |
+| `offer_mapping_rate` | P0 项目 `1.0` | 重点项目缺映射 | 不输出套餐毛利、项目 ROI 和套餐优化建议。 |
+| `pos_orders_status` | `success` 或可解释 `partial_success` | `failed`、字段缺失 | 只列数据缺口，不写到店增长/下降。 |
+| `external_order_match_rate` | 已达商家确认阈值 | 未达阈值或外部订单号缺失 | 平台订单和 POS 单据不合并，只输出对账任务。 |
+| `refund_backfill_days` | `>= 14`，高退款行业建议 `>= 30` | `< 14` | 退款率、净收入和历史趋势标记为待回补。 |
+| `margin_rule_status` | `confirmed` | `estimated`、`stale`、`missing` | ROI 和毛利结论降级或阻断。 |
+| `scrm_visibility_status` | 可见成员和客户范围已确认 | scope 缺失、成员不可见 | 客户来源和承接结论只作局部线索。 |
+| `manual_table_schema_status` | 字段稳定且有维护人 | 字段改名、缺确认人 | 表格事实暂停进入已证实结论。 |
+| `pii_redaction_status` | pass | fail | 明细不进入报告正文，只生成脱敏修复任务。 |
+| `sync_cursor_checkpointed` | 每个来源对象都有 cursor/checkpoint/hash | 游标缺失或失败页不可追踪 | 复盘不引用该批次，生成重跑或补拉任务。 |
+
+健康对象中的所有失败都必须生成任务，而不是只在报告里写一句“数据不完整”。示例任务：
+
+| 规则 | 任务标题 | 负责人角色 | 验收标准 |
+| --- | --- | --- | --- |
+| `store_mapping_missing` | 确认 POS 门店与平台门店映射 | 运营负责人 / 店长 | 目标门店 100% 有内部 `store_id`、来源门店 ID、确认人和确认时间。 |
+| `offer_margin_missing` | 补齐项目映射和毛利规则 | 财务 / 运营 / 店长 | 重点套餐有内部服务项目、入账金额、成本规则和生效时间。 |
+| `external_order_match_low` | 抽查平台订单与 POS 单据差异 | 数据运营 / 前台 | 抽样差异有原因，必要时补录外部订单号或券码 hash。 |
+| `scrm_scope_missing` | 补充企微客户联系可见范围 | 私域负责人 / IT | 应用可见成员、客户和客户群范围截图归档。 |
+| `manual_table_schema_changed` | 修复来源登记表字段映射 | 表格 owner / 运营 | 必填列恢复或完成新字段映射，字段版本更新。 |
+| `pii_detected` | 脱敏商家系统导出文件 | 合规 / 技术负责人 | 手机、微信、地址、聊天原文等明文字段被移除、hash 或仅保留原系统链接。 |
+| `quota_exhausted` | 确认 SaaS API 额度或降频 | 系统 owner / 老板 | 套餐续费、购买额度或改为日终导出路径。 |
+
+### 14.5 最小日报引用规则
+
+商家侧事实进入每日复盘时，复盘模板应按以下规则引用，不允许把平台、SaaS、SCRM 和人工表混写成一个“成交真相”。
+
+1. 真实到店或线下承接优先引用 `MerchantOrder`、`Verification` 或 POS 核销单据，并附 `source_snapshot_id`、门店映射、项目映射和收银/服务人员字段。只有平台支付订单时，只能写平台事实，不能写真实到店。
+2. 净收入和毛利必须同时引用 POS 实收、平台/财务账单、ERP 或老板确认的 `MarginRule`。成本缺失时，只能写 GMV、核销 GMV 或实收，不输出利润结论。
+3. 客户来源使用 `CustomerSourceSignal` 分层：平台归因、企微添加来源、客户口述、前台登记、广告计划、达人内容、搜索词都要保留类型。单一口述来源不能升级为成交归因。
+4. 平台订单与 POS 单据匹配必须有外部订单号、网单号、券码 hash、会员 hash 或人工确认链路。只有金额和日期相似时，不自动合并。
+5. 表格证据必须带表、字段、记录 ID、维护人、更新时间和确认人。没有维护人或确认时间的表格只作为待确认问题。
+6. 退款、退货、反结账和历史成本重算必须触发历史结论重算任务。日报要标注受影响日期和金额，不把旧结论继续当作当前事实。
+7. 任何报告正文不得展示手机号、微信号、地址、聊天记录、健康/医美咨询原文；需要定位明细时只放原系统链接或 hash。
+
+允许输出的结论示例：
+
+```markdown
+- 已证实：2026-07-10 A 店 POS 实收 18,420 元，其中美团券核销 37 张、核销金额 8,960 元，来源为银豹销售单据同步 `sync_pospal_ticket_20260711_01`；门店、项目和入账金额已由店长与财务确认。
+- 强假设：小红书口述来源客户 9 人，其中 5 人完成预约、3 人到店收银，但当前只有飞书来源表和预约表证据，尚未与小红书私信或聚光客资导出交叉验证。
+- 待确认：B 店 2 笔抖音支付订单未在 POS 找到对应核销或外部订单号，由前台在 2026-07-12 12:00 前抽查券码 hash 和收银补录记录。
+```
+
+禁止输出的结论示例：
+
+```markdown
+- 禁止：小红书带来 9 笔成交。原因：只有客户口述和预约表，没有平台证据、POS 到店和核销闭环。
+- 禁止：A 店毛利低于红线，建议停投。原因：财务成本和平台费用未确认，无法计算毛利。
+- 禁止：自动给企微客户发召回消息。原因：客户触达属于高风险写操作，本项目只能生成话术草稿和人工任务。
+```
+
+### 14.6 第一家商家验收包
+
+第一家商家完成商家已有系统接入后，应交付一个可审计证据包，而不是只标注“POS 已接入”。
+
+1. `merchant_systems_onboarding_ticket.json`：系统清单、门店范围、授权范围、写能力护栏、PII 策略和验收人。
+2. `source_snapshots/`：至少包含一次 POS 销售单据或导出、一次退款/退货回补、一次项目/商品映射、一次客户来源或预约表快照；每个文件带 hash、导出人、筛选条件和时间窗。
+3. `store_mapping.csv`：POS/ERP/SCRM/平台门店与内部 `store_id` 的映射、确认人和确认时间。
+4. `offer_margin_mapping.csv`：平台套餐、POS 项目、ERP 商品、入账金额、成本规则、佣金/平台费和生效日期。
+5. `merchant_saas_sync_health.json`：当天健康对象，明确 `ready`、`degraded` 或 `blocked`，并列出阻断/降级原因。
+6. `data_quality_issues.csv`：授权、字段、分页、游标、PII、门店、项目、成本、来源和额度问题，包含负责人、截止时间和验收标准。
+7. `daily_review_citation_examples.md`：至少三条复盘引用样例，分别覆盖真实到店、毛利/净收入、客户来源承接。
+
+验收标准：日报中的每条商家侧结论都能追到来源系统、来源字段、同步批次、时间窗、原始快照、人工确认人和隐私处理方式；平台事实、商家事实、SCRM 信号和人工确认分层保存；所有降级和阻断项都生成任务；本项目没有替商家执行核销、退款、库存、财务凭证、企微消息或会员权益修改。
 
 下一份语义层文档 `docs/semantic-layer/core-entities.md` 应承接本文件，把 `Merchant`、`Store`、`Offer`、`Order`、`Verification`、`Refund`、`CustomerSourceSignal`、`CostItem`、`Task` 的字段和口径统一下来，重点解决平台事实、商家事实、广告归因、达人辅助影响和人工确认之间的边界。
