@@ -1,6 +1,6 @@
 # 小红书千帆 / 聚光 / 蒲公英连接器调研
 
-更新时间：2026-06-30  
+更新时间：2026-07-12
 核验范围：小红书电商开放平台、千帆商家经营后台相关公开文档、小红书商业开放平台、聚光 Marketing API、蒲公英官方平台与帮助中心、相邻 SaaS/BI/API 对接案例、成熟 API 同步实践。
 
 ## 1. 结论
@@ -488,3 +488,240 @@ src/connectors/xiaohongshu/
 | `data_quality_issues` | 授权、字段、分页、口径、映射和归因异常。 |
 
 下一份连接器文档 `docs/connectors/merchant-saas.md` 应沿用“官方/后台/已有 SaaS/人工表”分层结构，重点写清收银、ERP、SCRM、飞书表格如何提供线下核销、预约、客户来源、员工承接和毛利口径，作为小红书种草与真实到店结果之间的校验层。
+
+## 17. 2026-07-05 实施补强：首个商家接入票据与数据契约
+
+本节把前面的调研收束成第一家真实商家可执行的接入票据。小红书在本项目里不能被抽象成单个 connector，而要拆成三份授权、三类证据和一组共同的语义映射：千帆证明店铺交易，聚光证明广告投放，蒲公英证明达人合作与内容履约。三条链路都只能把证据交给复盘层，不能直接替商家确认“成交归因”。
+
+### 17.1 本轮外部核验
+
+| 来源 | 核验日期 | 关键事实 | 对本项目的启发 |
+| --- | --- | --- | --- |
+| 小红书电商开放平台开发者文档：https://open.xiaohongshu.com/document/developer/file/32 | 2026-07-05 | 官方入口仍以开放平台应用、开发者身份和电商开放能力为核心。 | 千帆接入票据必须记录开发者主体、应用类型、店铺授权、权限包和审核状态。 |
+| 小红书软件服务商授权流程：https://open.xiaohongshu.com/document/developer/file/38 | 2026-07-05 | 授权流程公开说明 Web 授权链路和回调参数，授权不是简单复制 token。 | 接入表单要保存 `state`、回调地址、授权店铺、授权账号和撤销状态，用于解释后续 401/403。 |
+| 小红书电商开放平台 API 目录：https://open.xiaohongshu.com/document/api?apiId=5719&apiNavigationId=5&gatewayId=103&gatewayVersionId=1661&id=24 | 2026-07-05 | 公开目录覆盖公共、订单、售后、商品、库存、财务、即时零售、会员通等 API 类目。 | 第一版只拉经营复盘必需读数，库存、售后处理、商品修改等写能力默认禁用。 |
+| 聚光开放平台 Marketing API 入门指南：https://ad.xiaohongshu.com/openApiDoc?articleId=2777 | 2026-07-05 | 聚光 Marketing API 用于连接客户自有平台与广告投放平台，支撑投放数据闭环。 | 聚光接入票据独立于千帆，重点记录广告账户、计划、创意、消耗和报表口径。 |
+| 小红书商业开放平台文档中心：https://ad-market.xiaohongshu.com/docs-center?articleId=4437&bizType=943 | 2026-07-05 | 公开资料显示商业开放平台包含应用授权和 token 刷新流程，且 token 有生命周期。 | 同步任务前必须检查授权有效期和刷新状态，刷新失败时生成重授权任务，不输出当天广告结论。 |
+| 小红书蒲公英平台：https://pgy.xiaohongshu.com/ | 2026-07-05 | 蒲公英是小红书官方内容种草、品牌合作和直播合作平台。 | 达人合作证据优先来自蒲公英后台、官方 API 或商家导出，不默认抓取达人主页和评论。 |
+| 蒲公英帮助中心行业规则示例：https://pgy.xiaohongshu.com/help/docs?id=4601&userType=1 | 2026-07-05 | 官方帮助中心围绕合作订单、行业规则和品牌/代理操作提供说明。 | 医美、健康、食品、母婴等本地生活商家要把资质、行业限制和内容确认写入人工确认点。 |
+| BookingMeta 小红书 API 对接：https://helpcenter.bookingmeta.com/hc/zh-cn/articles/47078996815513-%E4%B8%8E%E5%B0%8F%E7%BA%A2%E4%B9%A6%E9%80%9A%E8%BF%87-API-%E5%AF%B9%E6%8E%A5 | 2026-07-05 | 相邻 SaaS 案例显示，小红书店铺需先开店、发布商品、完成 API 授权，并在后台配置商品商家编码；无物流商品订单进入缓冲池后还需要补全游玩日期、场次等信息。 | 本项目不能只写“同步订单”，要把商品映射、订单缓冲、客服补全、取消/售后处理和角色菜单权限列为接入验收项。 |
+| Shopify Admin API 分页：https://shopify.dev/docs/api/admin-rest/usage/pagination | 2026-07-05 | 官方 API 文档强调 cursor-based pagination，下一页参数应来自响应头或官方游标。 | 小红书同步器要保存官方 cursor/page token 或页码状态，不在复盘层拼接分页。 |
+| Stripe API 分页与限流：https://docs.stripe.com/api/pagination 和 https://docs.stripe.com/rate-limits | 2026-07-05 | 成熟 API 以 cursor 遍历列表，并对限流、并发和资源级限制做明确处理。 | 每个同步任务要有退避、重试、幂等键和 `rate_limited` 质量标记。 |
+| Fivetran 同步概念：https://fivetran.com/docs/core-concepts/syncoverview | 2026-07-05 | 成熟 ELT 产品区分初始同步、增量同步、历史回补和 cursor 状态。 | 第一版同步计划要分首次全量、日常增量、售后回补、广告报表重拉和达人投后补采。 |
+
+### 17.2 `XiaohongshuOnboardingTicket`
+
+首个商家接入时，运营或实施人员先创建一张接入票据，票据通过后才允许进入同步任务。字段建议如下：
+
+| 字段 | 类型 | 必填 | 说明 | 人工确认 |
+| --- | --- | --- | --- | --- |
+| `ticket_id` | string | 是 | 本项目生成的接入票据 ID。 | 否 |
+| `merchant_id` | string | 是 | 内部商家 ID。 | 否 |
+| `merchant_industry` | enum | 是 | catering、beauty、fitness、parenting、photo、pet、medical_beauty、education、retail、other。 | 是，高监管行业需老板或合规确认。 |
+| `qianfan_shop_ids` | string[] | 条件必填 | 千帆/小红书店铺 ID 或后台店铺名称。 | 是，确认是否为本次复盘范围内店铺。 |
+| `qianfan_app_category` | enum | 条件必填 | order_management、enterprise_erp、merchant_backend、other。 | 是，确认是否覆盖订单/售后读权限。 |
+| `qianfan_scopes_requested` | string[] | 条件必填 | 公共、授权、商品查询、订单查询、售后查询、财务查询等。 | 是，禁止把发货、售后处理、商品修改作为默认 scope。 |
+| `juguang_ad_account_ids` | string[] | 条件必填 | 聚光广告账户 ID 或账户名称。 | 是，投手/代理商确认。 |
+| `juguang_report_templates` | object[] | 条件必填 | 报表维度、指标、时间粒度、转化事件、归因窗口。 | 是，未确认时不输出 ROI。 |
+| `pgy_brand_or_agency_id` | string | 条件必填 | 蒲公英品牌或代理账号。 | 是，达人 BD 确认。 |
+| `pgy_import_mode` | enum | 是 | api、backend_export、manual_sheet、screenshot_only。 | 是 |
+| `offer_mapping_owner` | role | 是 | 负责商品/SKU/服务项目映射的人，通常是运营、店长或财务。 | 是 |
+| `merchant_item_code_policy` | string | 是 | 小红书商品商家编码与内部套餐、票种、预约项目的编码规则。 | 是 |
+| `local_store_mapping_required` | boolean | 是 | 是否要把小红书商品或订单映射到线下门店。 | 是 |
+| `source_snapshot_retention_days` | number | 是 | 原始响应、导出文件、截图留存天数。 | 是，涉及个人信息时需脱敏。 |
+| `allowed_write_actions` | string[] | 是 | 第一版默认空数组。 | 是，任何写能力需老板审批。 |
+| `blocked_reasons` | string[] | 否 | auth_missing、scope_missing、mapping_missing、high_risk_industry_unconfirmed、report_metric_unconfirmed、token_refresh_failed。 | 否 |
+| `go_live_decision` | enum | 是 | ready、ready_with_degraded_scope、blocked。 | 是，实施负责人确认。 |
+
+票据的通过标准：
+
+1. 至少有一条可用数据链路：千帆交易、聚光广告或蒲公英合作。只有蒲公英截图时，结论只能用于达人履约复盘，不能进入 GMV 归因。
+2. 千帆订单接入前，必须完成商品/SKU 与内部 `Offer` 的映射；无物流/预约类商品必须标记是否需要客服补全游玩日期、场次、门店或客户确认。
+3. 聚光接入前，必须由投手确认报表目标、转化事件、归因窗口和是否包含直播/店铺成交；未确认时只展示消耗、曝光、点击。
+4. 蒲公英接入前，必须确认合作订单、达人、内容链接、发布时间和投后数据的证据来源；高监管行业必须额外确认资质和内容合规。
+5. 第一版 `allowed_write_actions` 为空；如果官方授权里带有写权限，也在本项目连接器层禁用。
+
+### 17.3 P0 同步任务拆分
+
+| 任务 | 触发条件 | 输入 | 输出 | 降级策略 |
+| --- | --- | --- | --- | --- |
+| `sync_qianfan_grants` | 每次同步前 | app、店铺授权、scope、token 状态 | `ConnectorGrant`、授权快照 | 失败则停止千帆交易同步。 |
+| `sync_qianfan_offers` | 首次接入、每日轻扫、商品变更后 | 商品/SKU、商家编码、店铺/服务信息 | `OfferMappingCandidate`、未映射商品清单 | 未映射商品可展示店铺订单，但不输出门店、毛利、套餐结论。 |
+| `sync_qianfan_orders` | 每日、运营补采 | 订单列表、订单详情、支付/更新时间窗、分页状态 | `Order`、`SourceSnapshot`、同步游标 | 半截数据标记 `partial_success`，日报不把缺失当 0。 |
+| `sync_qianfan_aftersales` | 每日、T+7/T+30 回补 | 售后/退款列表、订单关联 | `Refund`、净收入重算事件 | 售后缺失时净收入降级为强假设。 |
+| `sync_juguang_grants` | 每次广告同步前 | 广告账户、OAuth token、refresh 状态 | `AdAccountGrant` | 失败则生成投手/代理商重授权任务。 |
+| `sync_juguang_daily_report` | 每日、月末重拉 | 广告账户、计划、单元、创意、日期、报表模板 | `AdPerformance`、`ReportTemplateSnapshot` | 口径缺失时只进入消耗与曝光观察。 |
+| `import_pgy_collaborations` | 每日或达人 BD 上传后 | 合作订单、达人、报价、内容链接、投后截图/导出 | `CreatorCollaboration`、`ContentAsset`、`CreatorPerformanceSnapshot` | 无投后数据时只做履约复盘。 |
+| `import_xhs_source_signals` | 每日经营复盘前 | 私信/预约导出、客户口述来源表、搜索词台账 | `CustomerSourceSignal` | 未脱敏或字段不全时进入人工清洗。 |
+| `map_xhs_to_semantic` | 每批同步后 | 上述对象、商家映射表、证据快照 | 统一经营对象和数据质量问题 | 映射冲突时不覆盖原始事实，生成确认任务。 |
+
+### 17.4 `XiaohongshuSyncHealth`
+
+每日复盘前先生成同步健康对象，复盘模板只读取健康状态为 `ready` 或 `degraded` 的数据。
+
+```json
+{
+  "merchant_id": "m_1001",
+  "date": "2026-07-05",
+  "connector": "xiaohongshu",
+  "qianfan": {
+    "grant_status": "active",
+    "offer_mapping_status": "degraded",
+    "orders_status": "success",
+    "aftersales_status": "partial_success",
+    "quality_flags": ["offer_mapping_missing", "aftersales_backfill_pending"]
+  },
+  "juguang": {
+    "grant_status": "active",
+    "report_status": "success",
+    "metric_definition_status": "confirmed",
+    "quality_flags": []
+  },
+  "pgy": {
+    "import_status": "manual_export_received",
+    "performance_status": "partial_success",
+    "quality_flags": ["post_publish_day_7_missing"]
+  },
+  "review_readiness": "degraded",
+  "blocked_review_sections": ["xhs_gross_margin_by_offer", "creator_roi_confirmed"],
+  "required_tasks": [
+    {
+      "title": "补齐小红书商品与内部套餐映射",
+      "owner_role": "运营负责人",
+      "due_at": "2026-07-06T12:00:00+08:00",
+      "evidence": ["sync_run_xhs_offer_20260705"]
+    },
+    {
+      "title": "回补蒲公英 7 日投后数据截图",
+      "owner_role": "达人BD",
+      "due_at": "2026-07-08T18:00:00+08:00",
+      "evidence": ["pgy_collab_7788"]
+    }
+  ]
+}
+```
+
+状态解释：
+
+| 状态 | 含义 | 复盘处理 |
+| --- | --- | --- |
+| `ready` | 授权、字段、映射、回补窗口均满足当日模板要求。 | 可输出已证实结论。 |
+| `degraded` | 核心数据可用，但存在映射、售后、口径或投后缺口。 | 输出结论时标注强假设或待确认，并生成任务。 |
+| `blocked` | 授权失效、scope 缺失、字段体检失败或高风险行业未确认。 | 不输出对应复盘段落，只输出补数/重授权/确认任务。 |
+
+### 17.5 数据契约与字段验收样例
+
+首个商家接入时，实施人员要把平台字段映射成以下最小契约，而不是把导出表直接丢给 AI。
+
+| 内部对象 | 小红书来源 | 必填字段 | 质量门禁 | 复盘用途 |
+| --- | --- | --- | --- | --- |
+| `XhsOfferSource` | 千帆商品/SKU、后台商品导出、商家编码 | `source_offer_id`、`source_sku_id`、`title`、`merchant_item_code`、`price_cent`、`offer_type` | `merchant_item_code` 缺失时不能自动映射内部套餐。 | 套餐表现、毛利、门店承接。 |
+| `XhsOrderSource` | 千帆订单 API 或导出 | `source_order_id`、`paid_at`、`paid_amount_cent`、`source_sku_id`、`order_status`、`snapshot_id` | 时间窗、分页、订单状态必须可追溯；缺页时 `partial_success`。 | 小红书店内交易事实。 |
+| `XhsAftersalesSource` | 售后/退款 API 或导出 | `refund_id`、`source_order_id`、`refund_amount_cent`、`refund_status`、`requested_at` | 售后需独立回补，不能只从订单状态推断退款。 | 净收入、退款率、客服异常。 |
+| `XhsAdReportSource` | 聚光报表 | `ad_account_id`、`campaign_id`、`date`、`cost_cent`、`impressions`、`clicks`、`report_template_id` | 报表模板和转化事件未确认时，不输出 ROI 和成交归因。 | 投流复盘、素材趋势、搜索/浏览辅助信号。 |
+| `XhsCreatorSource` | 蒲公英 API、后台导出、人工台账 | `creator_id`、`creator_name`、`collaboration_id`、`quoted_price_cent`、`status`、`content_url` | 没有合作订单或内容链接时，不进入达人履约结论。 | 达人合作复盘。 |
+| `XhsContentPerformanceSource` | 蒲公英投后、截图、导出 | `content_url`、`published_at`、`snapshot_at`、`exposure`、`interaction_count` | 只有曝光/互动时只能作为辅助影响，不升级成交事实。 | 内容种草与搜索承接假设。 |
+| `XhsLeadSignalSource` | 聚光客资、私信/预约导出、人工来源表 | `signal_at`、`signal_type`、`platform_context`、`customer_hash`、`source_snapshot_id` | 明文手机号、地址、私信内容不得进入复盘报告。 | 客资承接、开环归因。 |
+
+字段验收样例：
+
+| 场景 | 通过 | 不通过 |
+| --- | --- | --- |
+| 商品映射 | 小红书 SKU `sku_123` 的商家编码能映射到内部 `offer_tea_2p`，且店长确认适用门店。 | 商品标题相似但商家编码为空，系统自动合并到内部套餐。 |
+| 无物流/预约订单 | 订单已支付，客服补全预约日期、场次和服务门店，退款回补窗口未发现取消。 | 只有支付订单，无预约日期和服务门店，却进入门店核销排名。 |
+| 广告 ROI | 聚光报表口径、客资导出、线下到店或客户口述能串成证据链。 | 只有平台转化数，就写“小红书广告带来核销”。 |
+| 达人有效性 | 蒲公英合作订单、内容链接、发布时间、投后数据、品牌词搜索或预约变化一起出现。 | 只有达人曝光增长，就写“达人带来成交”。 |
+
+### 17.6 数据质量规则到行动任务
+
+| 质量规则 | 触发条件 | 任务标题 | 负责人角色 | 验收标准 |
+| --- | --- | --- | --- | --- |
+| `xhs_auth_expired` | 千帆、聚光或蒲公英授权失效。 | 重新授权小红书账号 | 运营负责人/投手/达人 BD | 新授权快照可见，下一次同步成功。 |
+| `xhs_scope_missing` | 应用缺少订单、售后、报表或合作数据权限。 | 申请小红书正确权限包 | 实施负责人 | 权限包截图或审核状态已归档。 |
+| `xhs_offer_unmapped` | 商品/SKU 缺少内部套餐或门店映射。 | 补齐小红书商品映射 | 运营负责人/店长 | 所有 P0 商品有 `OfferMapping` 或明确排除原因。 |
+| `xhs_order_partial` | 订单同步分页中断、导出字段缺失或时间窗不完整。 | 回补小红书订单数据 | 数据运营 | 指定日期订单同步状态从 `partial_success` 变成 `success`。 |
+| `xhs_aftersales_lag` | 近 14-30 天售后回补发现历史退款。 | 重算小红书净收入和退款率 | 财务/运营 | 复盘报告标注重算日期和影响金额。 |
+| `xhs_ad_metric_unconfirmed` | 聚光报表目标、转化事件或归因窗口未确认。 | 确认聚光投放报表口径 | 投手/代运营 | 报表模板被投手确认，ROI 结论才允许升级。 |
+| `xhs_pgy_performance_missing` | 达人发布后 1/3/7/14/30 日缺投后数据。 | 回补蒲公英达人投后数据 | 达人 BD | 投后截图或导出文件入库，并关联内容链接。 |
+| `xhs_high_risk_industry_unconfirmed` | 医美、健康、食品、母婴等行业未确认资质或内容限制。 | 确认小红书内容合规材料 | 老板/法务/运营负责人 | 资质、禁词、内容确认截图归档。 |
+| `xhs_attribution_overclaim` | 只有曝光、点击或互动，无预约、到店、核销或客户口述佐证。 | 降级小红书归因结论 | 复盘负责人 | 报告把结论标为辅助影响或待验证假设。 |
+
+### 17.7 第一家商家验收包
+
+第一家商家完成小红书接入后，应交付一个证据包，而不是只交付“已接入”状态：
+
+1. `onboarding_ticket.json`：包含三条链路的授权、scope、人工确认、禁用写能力和 go-live 决策。
+2. `source_snapshots/`：至少包含一次千帆商品/订单或后台导出、一次聚光报表或截图、一次蒲公英合作导出或人工台账。
+3. `offer_mapping.csv`：小红书商品/SKU、商家编码、内部套餐、适用门店、毛利规则、确认人。
+4. `sync_health.json`：当天 `XiaohongshuSyncHealth`，明确 `ready`、`degraded` 或 `blocked`。
+5. `data_quality_issues.csv`：所有授权、字段、分页、映射、报表口径、投后回补问题和负责人。
+6. `review_citation_examples.md`：至少三条复盘引用样例，分别覆盖交易事实、广告事实和达人辅助影响。
+
+引用样例：
+
+```markdown
+- 已证实：2026-07-05 小红书店铺 `shop_abc` 支付订单 18 单，支付金额 12,600 元，来源为千帆订单同步 `sync_run_xhs_order_20260705`；其中 3 单商品映射缺失，暂不进入门店毛利排名。
+- 强假设：聚光计划 `campaign_7788` 当日消耗上升 38%，曝光和点击同步上升，但线下预约表尚未回补，暂只判断为种草/客资增长信号，不写成核销增长。
+- 待确认：蒲公英达人 `creator_456` 已发布笔记并有 3 日投后截图，但未确认是否挂载正确组件，由达人 BD 在 2026-07-08 18:00 前补证据。
+```
+
+验收标准：
+
+- 任何一条小红书结论都能追溯到 `source_snapshot_id`、同步批次、时间窗、字段和人工确认人。
+- 千帆、聚光、蒲公英三类数据在报告中分开标注，不混写成单一“小红书成交”。
+- 报告必须说明哪些数据能证明交易事实，哪些只能作为广告归因或达人辅助影响。
+- 所有 `degraded` 和 `blocked` 状态都生成任务，并写清负责人、截止时间、验收标准。
+- 自动执行能力保持关闭；本项目只输出复盘结论、证据、置信度、人工确认点和任务。
+
+## 18. 2026-07-12 复核：进入首版复盘前的门禁
+
+本轮把既有小红书连接器调研接入最新路线分支前，重新核验了官方入口和相邻 SaaS 做法。结论没有改变：小红书不是一个单一数据源，而是千帆交易、聚光广告、蒲公英达人合作三条证据链。首版接入必须先通过门禁，再允许进入每日复盘、投流复盘或达人合作复盘。
+
+### 18.1 本轮外部复核
+
+| 来源 | 核验日期 | 关键事实 | 对本项目的启发 |
+| --- | --- | --- | --- |
+| 小红书开放平台授权流程（软件服务商）：https://open.xiaohongshu.com/document/developer/file/38 | 2026-07-12 | 官方授权链路仍要求按应用、回调地址、`state` 和商家授权完成，不是静态 token 配置。 | `XiaohongshuOnboardingTicket` 必须保存授权发起参数、回调结果、授权账号和撤销状态。 |
+| 小红书开放平台 API 目录：https://open.xiaohongshu.com/document/api?apiId=29632&apiNavigationId=242&apiParentNavigationId=20&gatewayId=278&gatewayVersionId=6249&id=84 | 2026-07-12 | 公开目录继续按公共、订单、售后、商品、库存、素材、物流、财务、即时零售、会员通等能力分组。 | 首版只取订单、售后、商品和必要财务读数；库存、物流、售后处理和商品修改仍不进入默认能力。 |
+| 聚光开放平台 Marketing API 入门指南：https://ad.xiaohongshu.com/openApiDoc?articleId=3047&categoryId=761 | 2026-07-12 | Marketing API 面向广告客户把自有平台与小红书广告投放平台打通，公开材料强调数据闭环和投放过程能力。 | 聚光连接器要单独记录广告账户、报表模板、转化事件和归因窗口；不要把平台转化数直接写成线下核销。 |
+| 蒲公英医疗及三品一械下单管控：https://pgy.xiaohongshu.com/help/docs?id=4601&userType=1 | 2026-07-12 | 官方帮助中心说明品牌/代理通过蒲公英平台或 API 创建特定行业合作订单时会触发行业规则校验。 | 医美、健康、食品、母婴等本地生活商家必须把资质、内容审核和老板/法务确认写进达人合作任务。 |
+| BookingMeta 小红书 API 对接：https://helpcenter.bookingmeta.com/hc/zh-cn/articles/47078996815513-%E4%B8%8E%E5%B0%8F%E7%BA%A2%E4%B9%A6%E9%80%9A%E8%BF%87-API-%E5%AF%B9%E6%8E%A5 | 2026-07-12 | 相邻票务 SaaS 案例显示，小红书商品要配置商家编码，特定订单进入缓冲池后还要补全游玩日期、场次等信息。 | 本项目第一版要把商品映射、无物流/预约补全、订单缓冲和客服补证据列为验收项，而不是只检查 API 可用。 |
+
+### 18.2 `XiaohongshuReviewReadinessGate`
+
+每日复盘或专题复盘读取小红书数据前，先生成一个门禁对象。门禁没有通过时，复盘只能输出补证据任务，不能输出确定性经营结论。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `gate_id` | string | 是 | 本次门禁检查 ID，例如 `xhs_gate_20260712_merchant001`。 |
+| `merchant_id` | string | 是 | 内部商家 ID。 |
+| `review_type` | enum | 是 | `daily_review`、`ad_review`、`creator_review`、`attribution_review`。 |
+| `qianfan_status` | enum | 是 | `ready`、`degraded`、`blocked`、`not_applicable`。 |
+| `juguang_status` | enum | 是 | `ready`、`degraded`、`blocked`、`not_applicable`。 |
+| `pgy_status` | enum | 是 | `ready`、`degraded`、`blocked`、`not_applicable`。 |
+| `required_source_snapshots` | array | 是 | 本次复盘必须引用的快照 ID，例如订单、广告报表、达人合作截图。 |
+| `missing_evidence` | array | 是 | 缺少的授权、字段、报表口径、商品映射、投后数据或人工确认。 |
+| `allowed_sections` | array | 是 | 可以输出的复盘段落，例如 `xhs_order_fact`、`xhs_ad_spend_observation`。 |
+| `blocked_sections` | array | 是 | 必须隐藏或降级的段落，例如 `xhs_roi_confirmed`、`creator_sales_attribution`。 |
+| `generated_tasks` | array | 是 | 因门禁失败生成的补数、确认或重授权任务 ID。 |
+| `checked_at` | datetime | 是 | 门禁检查时间。 |
+
+门禁规则：
+
+- `qianfan_status != ready` 时，小红书订单只能作为缺口或后台截图线索，不进入 GMV、净收入、退款率和门店排名。
+- `juguang_status != ready` 时，只允许展示广告账户是否可用和缺口任务，不输出 ROI、获客成本或归因结论。
+- `pgy_status != ready` 时，只允许展示达人合作履约缺口，不判断达人是否带来成交。
+- 只有曝光、点击、互动、收藏或内容投后数据时，最高只能进入 `strong_hypothesis`，并必须引用订单、预约、核销或客户口述来源后才允许升级。
+- 任一链路涉及明文手机号、私信、预约备注或客户身份时，必须先确认脱敏策略；未脱敏数据不得进入复盘报告。
+
+### 18.3 首版接入优先级
+
+| 优先级 | 接入内容 | 原因 | 首版动作 |
+| --- | --- | --- | --- |
+| P0 | 千帆商品/SKU、商家编码、订单、售后、后台导出等交易事实 | 这是小红书店内交易事实和退款事实的基础。 | 先做只读同步或人工导入，强制做 `OfferMapping`。 |
+| P0 | 聚光广告账户、计划、创意和日报 | 投流复盘需要消耗、曝光、点击、线索和转化口径。 | 只读报表，报表模板由投手确认。 |
+| P1 | 蒲公英合作订单、内容链接、发布时间、投后截图或导出 | 达人复盘要看履约和内容表现，但不能直接证明成交。 | API 未开通时走后台导出或人工台账。 |
+| P1 | 私信/预约/客户口述来源的脱敏人工表 | 小红书常作为种草和搜索辅助入口，需要商家侧补来源。 | 先用 Manual Import Connector，字段不全时生成客服补登任务。 |
+| 暂缓 | 自动改广告预算、创建达人订单、发布笔记、处理售后、修改商品库存 | 涉及预算、合同、消费者权益、平台规则和高风险写权限。 | 只生成草案与人工确认任务，不直接执行。 |
+
+本轮接入最新路线后，`docs/connectors/xiaohongshu.md` 可以作为阶段一里小红书连接器的基准文档；后续若进入代码实现，应优先抽象 `XiaohongshuOnboardingTicket`、`XiaohongshuSyncHealth` 和 `XiaohongshuReviewReadinessGate` 三个对象，而不是先写一个通用“小红书客户端”。
