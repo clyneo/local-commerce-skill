@@ -1,12 +1,33 @@
 # Local Commerce Operating Skills
 
-这个仓库存放面向本地生活/到店消费商家的经营分析研究文档和 Codex skills 草稿。当前不做完整 Web SaaS，先把商家在抖音、小红书、美团投流、达人合作、素材创意、门店承接和复盘诊断中的日常工作沉淀成可复用 skill。
+这个仓库存放面向本地生活/到店消费商家的经营分析研究文档和 Codex skills 草稿。项目不做第 N 个商家 SaaS，也不试图替代抖音、美团、小红书、ERP、收银、SCRM 或广告后台；更准确的位置是做这些系统之上的**经营复盘层、决策证据层和行动分派层**。
+
+平台后台和商家已有 SaaS 负责记录事实、承载交易和执行操作；本项目负责把多系统里的碎片事实翻译成统一经营语言，解释数据之间的矛盾，并把复盘结论变成可追踪、可分派、可人工确认的下一步动作。
 
 默认原则：human-in-the-loop。skill 可以帮助汇总 CSV、拆指标、写话术、做诊断和给行动建议，但不自动发私信、不自动改预算、不自动发布内容、不绕过平台规则。
+
+## 当前定位
+
+一句话：**本地生活多平台经营复盘助手**。
+
+它不是订单系统、库存系统、客服系统、广告投放系统或通用 BI，而是服务老板、运营负责人、代运营负责人和多门店负责人，回答这些跨平台后台单独回答不了的问题：
+
+- 今天核销、退款、GMV、广告消耗、达人合作、搜索词和门店承接之间，真正的变化在哪里？
+- 抖音、美团、小红书、线下门店和商家自有系统的数据口径是否互相冲突？
+- 哪些结论有明确证据，哪些只是推断，哪些需要人工确认？
+- 明天运营会应该优先处理哪几件事，分别由谁负责？
+
+核心路线详见 [`docs/产品定位与实施路线.md`](docs/产品定位与实施路线.md)。
 
 ## 当前内容
 
 - `docs/`：前期研究报告与文章草稿，包括电商 AI 经营模型层、竞品与市场调研、第三方公司进展整理。
+- `docs/产品定位与实施路线.md`：项目最新产品定位、系统边界、阶段路线和近期任务。
+- `docs/benchmarks/tiktok-agentic-hub.md`：TikTok Agentic Hub / TikTok for Business MCP 参考案例，用于校准 MCP / Agentic Skill Connector 和 skill/workflow 的边界。
+- `docs/connectors/browser-cdp.md`：浏览器 CDP 辅助连接器策略，用于用户本地登录后台后的低风险取数、导出和证据采集。
+- `docs/connectors/xiaohongshu.md`：小红书千帆、聚光、蒲公英三条证据链的接入边界、首商家票据和复盘门禁。
+- `docs/semantic-layer/core-entities.md`：统一经营对象模型，定义商家、门店、套餐、订单、核销、退款、广告、达人、素材、搜索词、客户来源和任务等核心对象。
+- `docs/semantic-layer/evidence-model.md`：证据、来源、置信度、外部 Agentic Skill 输出和人工确认模型，用于约束复盘结论与行动任务。
 - `.codex/skills/local-commerce-attribution-desk/`：本地生活开环归因复盘台，解决“客户到底从哪个平台、投流、内容、关键词来”的问题。
 - `.codex/skills/local-commerce-creator-outreach/`：本地生活达人建联工作台，支持达人筛选、报价判断、建联话术、合作管道和履约复盘。
 - `.codex/skills/local-commerce-creative-materials/`：本地生活创意素材工坊，支持短视频/图文/团购素材的创意简报、拍摄清单、标题封面和素材疲劳诊断。
