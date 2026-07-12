@@ -412,3 +412,168 @@ src/connectors/douyin-life/
 | `semantic_refunds` | 统一退款对象。 |
 
 下一份连接器文档 `docs/connectors/meituan.md` 应沿用同一结构，重点比较美团到店/团购/核销的服务商路径、后台导出路径和平台对评价/搜索/推广数据的开放边界。
+
+## 16. 2026-07-02 实施补强：v0.1 只读接入包
+
+本节不是新增产品愿景，而是把前文调研收敛成第一版可执行的接入包。默认目标是让一个真实本地生活商家在完成授权后，可以把抖音生活服务的门店、套餐、订单、券状态、核销、退款、账单和广告报表事实进入统一语义层，并在每日复盘里回答“哪些结论有证据、哪些只是待确认假设”。本项目仍然不替代抖音来客、抖店、巨量后台或商家既有 SaaS，只保留证据、生成复盘结论和派发人工任务。
+
+### 16.1 增量核验资料
+
+| 来源 | 核验日期 | 公开资料要点 | 对 v0.1 的实施启发 |
+| --- | --- | --- | --- |
+| 抖音生活服务商家应用概述：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/introduction/overview | 2026-07-02 | 官方说明生活服务面向线下门店，本地生活链路包含线上购买、线下核销、POI 引流；生活服务应用可给 SaaS 系统增加商品发布、核销、结算等能力，并区分自研商家、技术服务商和小程序接入角色。 | 本项目的第一版应优先按“技术服务商/商家自研系统的数据接入”建模，而不是假设普通个人开发者可以直接读取商家经营数据。 |
+| 生活服务商家应用 OpenAPI SDK 总览：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/sdk-overview | 2026-07-02 | 官方 SDK 支持 Java、NodeJS、Go；SDK 示例明确 token 需要调用方注入，多实例部署时 token 获取逻辑需要自行处理。 | 连接器必须把 token 生命周期、刷新结果、多实例互刷风险和授权失效记录成 `ConnectorGrant` 状态，不能只在脚本里硬编码 access token。 |
+| 餐饮团购订单查询：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/catering/dining-group-solution/order-query/order_query | 2026-07-02 | 订单查询可按订单 ID/第三方订单号、订单状态加时间范围、用户 ID 等方式查询；SLA 页面列出最大 QPS、页大小和订单状态查询方式。 | v0.1 订单同步走“状态 + 修改时间窗口 + 分页”的增量策略；按 ID 查询只用于补偿和差异核对。 |
+| 退款单列表查询：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/groupon-refund/refund-list-query | 2026-07-02 | 退款查询可按状态、创建时间或完成时间查；官方说明数据准实时、单页最大 100 条，并列出单开发者 QPS 限制。 | 日报不能把退款延迟误判成经营异常；退款同步要保留 `known_delay`、`cursor`、`partial_success` 和 3 天回补窗口。 |
+| 查询门店信息：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.shop/shop.query | 2026-07-02 | 门店信息接口用于通过抖音门店 ID 或生活服务商家账户 ID 查询已认领门店，并服务商家/服务商映射与抖音 POI 的关系。 | 门店映射是订单同步前的硬门禁；未映射 POI 的订单只能进入待确认池，不能参与门店排行或店长绩效判断。 |
+| 查询商品线上数据：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/product-query/online.get | 2026-07-02 | 商品线上数据包含通过审核后可见的在线/下线数据；服务商与自研商家可见字段存在差异，部分来客创建商品字段会脱敏。 | 套餐/券包同步要记录“字段可见性等级”，不能把服务商角色拿不到的字段当成商品缺失。 |
+| 评价查询：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/catering/dining-group-solution/food-review/query_comment | 2026-07-02 | 餐饮评价接口按游标翻页，并区分已消费/未消费评价等查询条件。 | 评价数据放入 v0.1 P1，不参与核销 GMV 主口径，但可作为门店承接、套餐体验和退款异常的辅助证据。 |
+| 抖店商家授权：https://op.jinritemai.com/docs/guide-docs/140/583 与工具型应用授权订购：https://op.jinritemai.com/docs/guide-docs/145/22 | 2026-07-02 | 抖店商家后台应用和工具型应用有不同授权/订购路径，商家授权后才可调用大多数店铺 API。 | 抖店不能和生活服务共用一套授权模型；只有商家同时经营抖店/即时零售/到店自提时才启用 P2。 |
+| 巨量引擎商业开放平台：https://open.oceanengine.com/ 与 Refresh Token 文档：https://open.oceanengine.com/labels/34/docs/1696710506097679?origin=left_nav | 2026-07-02 | 巨量开放平台覆盖营销投放、报表分析、创意素材、DMP 等能力；Refresh Token 刷新会返回新的 AccessToken 和 RefreshToken，并更新效期。 | 广告报表必须用独立 `AdAccountGrant`，并记录 refresh token 轮换结果；v0.1 只读报表，不写预算、出价或定向。 |
+
+### 16.2 v0.1 接入前置条件清单
+
+| 检查项 | 需要商家/服务商提供什么 | 未满足时的处理 |
+| --- | --- | --- |
+| 主体与角色 | 开发者主体、应用类型、是否为自研商家或技术服务商、是否已通过生活服务相关能力审核。 | 标记 `grant_status = blocked_role_missing`，只允许后台导出或人工表导入，不启动 API 同步。 |
+| 商家授权 | 抖音来客商户根账户 ID、已授权门店范围、授权时间、授权 scope、授权截图或回调记录。 | 不读取任何订单、券码、退款或账单；生成“完成抖音来客服务应用授权”任务。 |
+| 门店映射 | 抖音 POI/门店 ID、来客商户 ID、商家内部门店 ID、门店名称、地址、店长确认人。 | 未确认映射的门店进入 `mapping_status = pending_confirmation`；相关订单只做总量统计，不做分店归因。 |
+| 时间口径 | 商家确认日报周期，例如自然日 00:00-23:59、营业日 06:00-次日 05:59 或按门店营业日。 | 默认使用自然日，但所有结论降级为 `medium_confidence`，并提示运营确认口径。 |
+| 数据留存 | 原始响应归档路径、脱敏策略、日志可见角色、token 加密方案。 | 不进入生产同步；只能跑沙盒或样例数据。 |
+| 广告账号 | 巨量广告账号 ID、授权范围、报表模板、投手确认的转化口径。 | 广告消耗可缺省；投流复盘只输出“缺广告证据”，不计算 ROAS。 |
+| 抖店补充 | 商家是否有抖店/即时零售/到店自提业务，以及抖店应用授权方式。 | 默认不启用抖店连接器，避免把电商订单混入生活服务核销口径。 |
+
+### 16.3 P0 同步作业拆分
+
+| 作业 | 输入 | 输出对象 | 分页/频率 | 失败处理 | 人工确认点 |
+| --- | --- | --- | --- | --- | --- |
+| `sync_grant` | 应用 ID、商户根账户、scope、授权时间、回调或后台授权截图。 | `ConnectorGrant`、`SourceSnapshot` | 授权后立即同步，每日校验一次授权有效性。 | 授权失效生成 `reauthorize_required` 任务，不重试业务接口。 | 老板或运营负责人确认授权范围是否覆盖本次复盘门店。 |
+| `sync_stores` | 来客商户根账户 ID、可访问门店范围。 | `Store`、`StoreMappingCandidate` | 授权后全量，每日增量校验。 | 门店接口失败时停止后续订单同步，避免订单无法落门店。 | 店长/运营确认抖音 POI 与内部门店是否一一对应。 |
+| `sync_products` | 商品 ID、外部商品 ID、门店或商户范围。 | `Offer`、`OfferVisibilitySnapshot` | 每日 1-2 次；商品变更频繁时按商家确认窗口补拉。 | 字段脱敏或不可见时记录 `visibility_limited`，不判定商品异常。 | 运营确认套餐名称、售卖价、适用门店是否可用于复盘口径。 |
+| `sync_orders` | 商户 ID、订单状态、创单/修改时间窗口、分页参数。 | `Order`、`OrderLine`、`SourceSnapshot` | 每小时增量；日报前回补 T-3 天。 | 单页失败记 `partial_success`，按页重试；超过限流进入退避队列。 | 运营确认异常大额订单、第三方订单号缺失和门店缺失映射。 |
+| `sync_certificates` | 订单 ID、券 ID、券状态或核销状态查询条件。 | `Verification`、`CertificateStatus` | 每小时增量；订单支付后至少回查到券状态稳定。 | 券状态缺失时不生成核销结论，只生成补查任务。 | 门店确认“已到店但未核销”“已核销但不到账”等差异。 |
+| `sync_refunds` | 退款状态、退款创建/完成时间窗口、cursor。 | `Refund`、`RefundReasonSnapshot` | 每小时增量；日报前回补 T-3 天。 | 准实时延迟写入 `known_delay`；不把延迟当退款下降。 | 客服/店长确认高退款套餐原因。 |
+| `sync_ledger` | 核销时间窗口、商户 ID、券码或账单查询条件。 | `SettlementLedger`、`SettlementLine` | 每日多次；核销后留出账单生成延迟窗口。 | 当日账单为空时标记 `ledger_pending`，不把净收入记为 0。 | 财务确认分账、服务费、平台扣点和退款扣回。 |
+| `sync_ads_report` | 巨量账号、报表模板、日期、计划/创意维度。 | `AdPerformance`、`ReportTemplateSnapshot` | 每日固定拉取；投流复盘前按投手确认模板补拉。 | token 过期先 refresh；报表参数变化时生成“确认报表口径”任务。 | 投手确认消耗、转化目标和线索/核销归因是否可比较。 |
+
+### 16.4 数据质量门禁
+
+进入每日复盘前，抖音连接器必须先产出一份 `DouyinLifeSyncHealth`。只有通过门禁的数据才能用于“已证实结论”；未通过的数据只能生成“强假设”或“待确认问题”。
+
+| 门禁 | 通过标准 | 未通过时复盘降级规则 |
+| --- | --- | --- |
+| 授权完整性 | `ConnectorGrant.status = active`，scope 覆盖本次需要的门店、订单、退款、账单或广告对象。 | 所有相关指标标记为 `missing_authorization`，不生成经营归因结论。 |
+| 门店映射完整性 | 本次有订单/核销的抖音 POI 至少 95% 已映射到内部门店；剩余有待确认列表。 | 门店排行、店长绩效、门店承接结论降级；只保留全商户汇总。 |
+| 同步完整性 | 每个同步作业有 `success` 或解释清楚的 `partial_success`，失败页数、失败对象和重试状态可追踪。 | 不输出“下降/增长”的确定结论，只输出“数据不完整，需补拉”。 |
+| 时间窗口一致性 | 订单、核销、退款、账单和广告报表使用同一营业日或清楚标注不同时间窗口。 | 跨对象比较降级，例如广告消耗不能直接除以核销 GMV。 |
+| 金额单位一致性 | 所有金额统一保存为分，保留原始单位字段和转换日志。 | 金额指标不进入复盘，只生成数据修正任务。 |
+| 延迟可解释性 | 退款和账单类对象保留官方延迟说明、最近成功同步时间和回补窗口。 | 当日净收入、退款率和分账结论标记为 `provisional`。 |
+| 去重幂等 | 使用 `platform + source_object_type + source_object_id + source_updated_at` 去重，同一同步批次可重放。 | 重复率超过阈值时阻断报表，生成连接器修复任务。 |
+
+### 16.5 复盘可用输出
+
+抖音连接器 v0.1 不直接产出“老板该怎么做”的自然语言结论，而是向语义层交付以下证据包：
+
+| 输出包 | 内容 | 可支撑的复盘问题 | 不可支撑的问题 |
+| --- | --- | --- | --- |
+| `douyin_life_daily_fact_pack` | 门店、订单、支付金额、券状态、核销、退款、账单和同步健康度。 | 今天抖音生活服务支付 GMV、核销 GMV、退款金额、账单状态分别是多少，哪些门店异常。 | 不能单独证明客户最终来源，也不能证明达人或广告直接带来某笔订单。 |
+| `douyin_life_store_exception_pack` | 未映射门店、核销下降门店、退款升高门店、账单缺失门店。 | 哪些门店需要店长确认承接、核销、退款或对账问题。 | 不能直接判定员工服务差，需要评价、客服记录或店长反馈补证据。 |
+| `douyin_life_offer_pack` | 套餐/券包在线状态、价格、适用门店、字段可见性。 | 哪些套餐参与核销和退款，哪些套餐字段缺失或不可见。 | 不能自动决定上架、下架或改价，只能生成运营确认任务。 |
+| `oceanengine_ads_support_pack` | 广告账号、计划/创意、消耗、点击、平台转化、报表模板快照。 | 投流成本、消耗变化、素材或计划层面的异常。 | 除非平台回传链路明确，否则不能把广告消耗直接归因到具体核销订单。 |
+
+### 16.6 第一版验收样例
+
+用一个三门店餐饮商家做验收时，最小可交付不是“接口能调通”，而是下面这组事实可被复盘层引用：
+
+1. `ConnectorGrant` 显示商家 A 在 2026-07-02 授权了生活服务应用，授权范围覆盖 3 个来客门店，订单/退款/账单/商品查询 scope 可见。
+2. `StoreMappingCandidate` 中 3 个抖音 POI 均映射到内部门店 ID；若其中 1 个地址相似但名称不一致，状态必须是 `pending_confirmation`，不能自动合并。
+3. 2026-07-01 营业日的订单同步批次可以追踪到每个分页游标、时间窗口、接口名称、源响应 hash 和成功/失败页数。
+4. 核销 GMV 下降的结论必须引用 `Order`、`Verification` 和 `SettlementLedger` 三类证据；如果账单因生成延迟为空，只能输出“账单待回补”，不能输出“净收入为 0”。
+5. 退款率升高的结论必须列出退款完成时间、退款原因字段可见性、客服/店长待确认任务；没有人工原因确认前，不把责任归到套餐、投流或门店服务。
+6. 广告 ROAS 只在投手确认巨量报表模板和转化口径后输出；否则只展示广告消耗和平台转化，结论类型为 `supporting_evidence`。
+
+### 16.7 明确不进入 v0.1 的事项
+
+- 不做自动核销、退款审批、商品上下架、库存同步、价格修改、预算修改、出价修改或定向修改。
+- 不保存消费者手机号、券码明文、地址、昵称等身份信息到复盘报告；原始响应如必须归档，需加密、脱敏并限制角色访问。
+- 不使用 CDP、抓包或浏览器登录态绕过开放平台权限；后台导出只能作为商家可见页面的辅助证据。
+- 不把抖音生活服务、抖店和巨量广告的 GMV/转化简单相加；所有口径必须先进入语义层并标注来源、时间窗口和可信度。
+- 不在缺少门店映射、账单延迟、退款回补或广告报表口径确认时生成确定性经营建议。
+
+## 17. 2026-07-03 实施补强：首个商家接入票据
+
+本节把连接器调研落成一张可以交给实施人员、商家运营和后续代码实现共同使用的接入票据。票据目标不是“拿到一个 token”，而是证明某个真实本地生活商家的抖音生活服务数据已经具备进入经营复盘层的条件：授权边界清楚、门店映射可追踪、同步窗口可重放、失败状态可解释、人工确认点可分派。
+
+### 17.1 本轮核验资料
+
+| 来源 | 核验日期 | 公开资料要点 | 对本项目的落地约束 |
+| --- | --- | --- | --- |
+| 抖音生活服务商家应用概述：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/introduction/overview | 2026-07-03 | 官方把生活服务定义为线下门店本地生活业务，链路包含线上购买、线下核销和 POI 引流；生活服务应用用于给 SaaS 系统增加商品发布、核销、结算等能力，并区分自研商家、技术服务商和小程序接入角色。 | 本项目只把抖音生活服务当成事实和证据来源，不把自己包装成抖音来客替代后台；接入票据必须记录开发者角色和能力审核状态。 |
+| 餐饮团购订单查询：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/catering/dining-group-solution/order-query/order_query | 2026-07-03 | 订单查询支持按订单 ID、第三方订单号、订单状态加时间范围、用户 ID 等方式查询；接口列出 QPS、页大小、cursor、access-token、来客商户根账户 ID 和订单查询 scope。 | `sync_orders` 必须以“状态 + 创建/修改时间窗口 + cursor”为主路径；按 ID 查询只做补偿，不能替代批量增量同步。 |
+| 退款单列表查询：https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/groupon-refund/refund-list-query | 2026-07-03 | 退款查询用于逆向订单核对和差异单确认；支持按退款创建时间或完成时间查询；官方说明准实时延迟、单页 100 条、单开发者 10QPS、cursor 翻页和退款状态枚举。 | 退款率、净收入和退款原因结论必须标记同步延迟与回补窗口；超过 10QPS 或分页失败时只能降级为“待补拉”，不能输出确定性增长/下降结论。 |
+| 抖店商家授权：https://op.jinritemai.com/docs/guide-docs/140/583 | 2026-07-03 | 抖店商家后台应用和生活服务商家应用不是同一条授权路径，商家后台应用主要面向自有店铺。 | 接入票据必须把 `douyin_life`、`douyin_shop` 和 `oceanengine_ads` 拆成三组授权，不能用一个“抖音已授权”字段概括。 |
+| 巨量引擎 Refresh Token 文档：https://open.oceanengine.com/labels/34/docs/1696710506097679?origin=left_nav | 2026-07-03 | 巨量授权 token 需要刷新并更新有效期；广告 API 能力覆盖报表和营销投放。 | 广告数据只能通过独立 `AdAccountGrant` 进入投流复盘；v0.1 只读报表，预算、出价、定向和素材写操作全部转成投手任务。 |
+| Shopify REST Admin API 分页：https://shopify.dev/docs/api/admin-rest/usage/pagination | 2026-07-03 | 成熟 API 把 cursor 分页状态放在响应 header/link 中，并提醒分页参数不能随意改写。 | `SyncCursor` 要原样保存平台返回的 cursor/page 信息、请求参数快照和接口版本，避免日报脚本自行拼页造成漏单。 |
+| Stripe API 限流：https://docs.stripe.com/rate-limits | 2026-07-03 | Stripe 要求把限流视作稳定性边界，超过限制返回 429，并建议避免不必要请求负载。 | 抖音连接器必须有全局退避、作业级节流和失败页重试队列；为了赶日报扫全量属于产品禁用行为。 |
+| Square OAuth 权限：https://developer.squareup.com/docs/oauth-api/square-permissions | 2026-07-03 | Square 按 API 服务拆分 READ/WRITE 权限，并建议只申请应用真正需要的权限。 | 授权页和实施票据必须按“只读复盘必需、可选辅助、默认禁用写权限”分组，降低商家授权阻力和误操作风险。 |
+| Fivetran 同步概念：https://fivetran.com/docs/core-concepts/syncoverview | 2026-07-03 | 成熟数据连接器区分 initial sync、incremental sync、re-sync、rollback sync，并用 cursor 记录同步历史。 | v0.1 必须记录首次全量、小时级增量、T-3 回补和人工重拉四种同步类型，复盘引用的事实必须带 `sync_run_id`。 |
+
+### 17.2 `DouyinLifeOnboardingTicket` 字段
+
+| 字段 | 类型 | 必填 | 来源/填写人 | 验收规则 |
+| --- | --- | --- | --- | --- |
+| `ticket_id` | string | 是 | 系统生成 | 全局唯一，后续授权、同步、复盘和任务都引用它。 |
+| `merchant_name` | string | 是 | 老板/运营负责人 | 与营业执照、抖音来客商户名或内部商户名建立映射；不要求三者完全一致，但差异要记录。 |
+| `developer_role` | enum: `self_built_merchant` / `technical_service_provider` / `mini_program_partner` / `unknown` | 是 | 实施人员 | `unknown` 时不能启动 API 同步，只能走后台导出或样例数据。 |
+| `life_app_review_status` | enum: `not_started` / `submitted` / `approved` / `rejected` | 是 | 实施人员 | 未 `approved` 时不进入生产接口联调。 |
+| `life_account_id` | string | 是 | 抖音来客授权记录 | 订单、退款和账单接口都要使用同一商户根账户 ID 或清楚记录分账户限制。 |
+| `authorized_store_count` | integer | 是 | 授权回调/后台截图 | 必须大于 0；与商家实际门店数不一致时生成“确认授权门店范围”任务。 |
+| `granted_scopes` | string array | 是 | 授权回调/开放平台控制台 | 至少覆盖门店查询、订单查询、退款查询；账单和商品可作为 P1，但缺失时要降级相应结论。 |
+| `store_mapping_status` | enum: `not_started` / `partial` / `complete` | 是 | 店长/运营确认 | 未 `complete` 时，门店排行、店长绩效和门店承接结论不得进入“已证实”。 |
+| `business_day_window` | object | 是 | 运营负责人 | 记录自然日或营业日边界；未确认时默认自然日并把跨平台比较降级为 `medium_confidence`。 |
+| `raw_snapshot_policy` | enum: `encrypted_archive` / `hash_only` / `sample_only` / `missing` | 是 | 技术负责人 | `missing` 时不能进入生产同步；原始响应必须脱敏或加密保存。 |
+| `ads_grant_status` | enum: `not_needed` / `pending` / `active` / `expired` | 否 | 投手/广告账户管理员 | 非 `active` 时只展示抖音生活服务交易事实，不计算广告 ROAS。 |
+| `douyin_shop_needed` | boolean | 是 | 商家运营负责人 | 仅当商家存在抖店、即时零售或到店自提时启用，默认 false。 |
+| `manual_confirmers` | object | 是 | 项目负责人 | 至少包含老板/运营、店长、客服或财务、投手四类角色中的实际责任人。 |
+
+### 17.3 P0 接入作业与阻断条件
+
+| 作业 | 启动前置 | 成功输出 | 阻断条件 | 阻断后动作 |
+| --- | --- | --- | --- | --- |
+| `preflight_role_check` | 商家提供主体、开发者角色、应用类型和审核状态。 | `ConnectorAccount`，状态为 `ready_for_authorization` 或 `blocked_role_missing`。 | 开发者角色不明、生活服务能力未审核、商家无法确认服务商主体。 | 生成“确认抖音开放平台主体和能力审核”任务；只允许人工表导入。 |
+| `capture_life_grant` | 商家在抖音来客授权第三方应用，实施人员保留回调或截图。 | `ConnectorGrant`、授权 scope、授权门店范围、`SourceSnapshot`。 | 授权范围不含订单或退款、授权门店数为 0、无法确认商户根账户。 | 不调用业务接口；生成“重新授权或补充授权范围”任务。 |
+| `sync_store_mapping` | `ConnectorGrant.status = active`。 | `StoreMappingCandidate`、`Store`、未匹配门店列表。 | 抖音 POI 与内部门店无法一一对应，或同名多店地址冲突。 | 订单只进总量池；生成店长确认任务。 |
+| `initial_orders_backfill` | 门店映射至少覆盖本次试点门店。 | 近 7-30 天 `Order`、`OrderLine`、分页 cursor、源响应 hash。 | cursor 中断、订单接口无权限、时间窗参数不完整、金额单位无法确认。 | 标记 `sync_status = partial_success`；复盘只显示数据缺口。 |
+| `initial_refunds_backfill` | 已完成订单回补，退款 scope 可见。 | `Refund`、退款状态、退款完成时间、原因字段可见性。 | 退款接口限流、退款原因字段不可见、只按创建时间未按完成时间回补。 | 退款率结论标记 `provisional`；生成 T-3 回补任务。 |
+| `ledger_probe` | 至少有核销或券状态证据。 | `SettlementLedger` 或 `ledger_pending` 说明。 | 账单接口无权限、核销不足 1 小时、分账户账单不可见。 | 净收入和毛利结论降级；财务确认后再补写证据。 |
+| `ads_report_probe` | 广告账户管理员授权，投手确认报表模板。 | `AdPerformance`、`ReportTemplateSnapshot`。 | token 过期、报表参数不明、转化目标不可比。 | 投流复盘只列广告消耗，不输出 ROAS 和归因结论。 |
+
+### 17.4 复盘前 `DouyinLifeSyncHealth` 输出
+
+每日复盘读取抖音证据前，连接器必须先交付这份健康对象。它的用途是阻止“不完整数据被 AI 说成确定结论”。
+
+| 字段 | 通过值 | 失败值 | 失败时复盘动作 |
+| --- | --- | --- | --- |
+| `grant_active` | true | false | 所有抖音生活服务结论标记 `missing_authorization`，只生成重授权任务。 |
+| `store_mapping_rate` | `>= 0.95` | `< 0.95` | 保留全商户 GMV；屏蔽门店排行、店长责任和门店承接归因。 |
+| `orders_sync_status` | `success` 或可解释的 `partial_success` | `failed` | 不输出订单增长/下降判断，只列补拉范围。 |
+| `orders_cursor_complete` | true | false | 订单金额和订单数标记 `incomplete_window`。 |
+| `refunds_sync_status` | `success` 或 `partial_success_with_known_delay` | `failed` | 退款率标记 `provisional`；生成客服/运营补拉任务。 |
+| `ledger_status` | `ready` 或 `pending_with_delay_reason` | `missing_without_reason` | 净收入、分账、毛利类结论不进入日报主结论。 |
+| `amount_unit_checked` | true | false | 所有金额类指标停止输出，直到完成单位修正。 |
+| `pii_redaction_checked` | true | false | 复盘报告不展示明细，只保留聚合数和安全修复任务。 |
+| `ads_report_confirmed` | true 或 `not_needed` | false | 投流结论只保留消耗事实，不给 ROAS 或核销归因。 |
+
+### 17.5 第一版交付物验收
+
+一个三门店餐饮商家完成 P0 接入时，验收材料应包含以下文件或记录，而不是只口头说明“接口通了”：
+
+| 验收物 | 最低内容 | 谁验收 | 不通过时处理 |
+| --- | --- | --- | --- |
+| 授权证据包 | `ticket_id`、应用 ID、商户根账户 ID、授权门店、scope、授权时间、授权截图或回调 hash。 | 老板/运营负责人 | 不允许同步订单；先补授权。 |
+| 门店映射表 | 抖音 POI、来客门店名、内部门店 ID、地址、店长确认人、确认时间、`mapping_status`。 | 运营负责人/店长 | 未映射门店进入待确认池。 |
+| 同步批次日志 | 每个接口的时间窗、分页 cursor、成功页数、失败页数、重试次数、限流退避记录。 | 技术负责人 | 复盘只引用成功批次；失败批次生成修复任务。 |
+| 订单/退款/账单事实包 | `Order`、`Verification`、`Refund`、`SettlementLedger` 的脱敏样本和聚合校验。 | 运营/财务 | 金额、时间窗或状态不一致时降级为强假设。 |
+| 复盘引用样例 | 至少 3 条结论，每条写明来源对象、时间窗、置信度和人工确认点。 | 老板/代运营负责人 | 没有证据链的结论不得进入日报。 |
+
+通过标准：接入后第一份日报可以明确回答“昨天抖音生活服务支付 GMV、核销 GMV、退款金额、账单状态和门店异常分别来自哪些接口、哪些同步批次、哪些门店映射和哪些人工确认点”。如果只能回答总金额，不能追到授权、分页、门店和源响应快照，则该连接器仍处于试点未验收状态。
