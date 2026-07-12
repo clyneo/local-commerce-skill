@@ -23,6 +23,9 @@
 - HubSpot 官方文档：[Scopes](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/scopes)，核验 SaaS API 用 scopes 限定 endpoint 和账号数据访问。对本项目的启发：统一用 `permission_scope` 记录“拿到了什么权限、没拿到什么权限”。
 - Shopify 官方文档：[Work with protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data)，核验受保护客户数据需要单独申请并说明用途。对本项目的启发：涉及客户来源、手机号、私信、预约记录等敏感证据时，要把敏感字段访问和脱敏状态写入快照。
 - Tableau 官方文档：[Access Scopes for Connected Apps](https://help.tableau.com/current/online/en-us/connected_apps_scopes.htm)，核验 BI/报表类 connected app 也通过 scopes 限定 REST API 操作。对本项目的启发：即使只是分析或报表读取，也要保存 scope 与可执行动作边界。
+- W3C 官方规范：[PROV-DM: The PROV Data Model](https://www.w3.org/TR/prov-dm/)，核验 provenance 至少要区分 Entity、Activity、Agent 以及 Usage、Generation、Derivation 等关系。对本项目的启发：证据模型不能只存“结果”，还要存是谁、通过什么活动、基于哪些输入生成了结果。
+- OpenLineage 官方规范：[Object Model](https://openlineage.io/docs/spec/object-model/) 与 [Facets & Extensibility](https://openlineage.io/docs/spec/facets/)，核验数据血缘事件用 Run、Job、Dataset 和可扩展 facets 记录输入、输出和上下文。对本项目的启发：第一版不做完整血缘平台，但要保留可扩展的事件日志字段，后续才能接入同步日志和审计。
+- Google Ads API 官方文档：[Change Event](https://developers.google.com/google-ads/api/docs/change-event)，核验广告账户变更事件会记录变更资源、操作、用户和新旧字段值。对本项目的启发：涉及任务状态、审批、草稿生成和外部 skill 输出时，要保存变更前后状态，而不是只保留最新结论。
 
 ## 3. 核心原则
 
@@ -37,18 +40,19 @@
 
 ## 4. 对象关系
 
-证据模型由六类对象组成：
+证据模型由七类对象组成：
 
 | 对象 | 作用 | 典型消费者 |
 | --- | --- | --- |
 | `SourceSnapshot` | 记录一次数据抓取、导入或人工登记的原始来源快照 | 连接器、同步日志、审计追溯 |
 | `AgenticSkillInvocation` | 记录一次 MCP tool 或外部 AI Skill 调用的输入、输出、权限和风险标记 | MCP / Agentic Skill Connector、审计追溯、审批流 |
+| `EvidenceAuditEvent` | 记录快照、skill 调用、证据、结论和任务的生成或状态变更 | 审计追溯、同步日志、任务回看 |
 | `EvidenceItem` | 从快照中抽取出的可引用事实或缺口 | 复盘模板、诊断规则、任务生成器 |
 | `EvidenceRef` | 在结论或任务里引用证据的轻量结构 | `ReviewConclusion`、`Task` |
 | `ReviewConclusion` | 带证据和置信度的复盘结论 | 每日复盘、投流复盘、达人复盘 |
 | `ConfirmationRequest` | 对待确认问题或高风险动作的人工确认要求 | 任务台、复盘回写 |
 
-关系上，`SourceSnapshot` 是原始证据入口，`AgenticSkillInvocation` 是外部 skill 调用记录，`EvidenceItem` 是可复用证据单元，`ReviewConclusion` 聚合多个证据形成判断，`Task.evidence_refs` 引用这些证据并把行动分派给角色。
+关系上，`SourceSnapshot` 是原始证据入口，`AgenticSkillInvocation` 是外部 skill 调用记录，`EvidenceAuditEvent` 记录关键对象的生成、变更和审批活动，`EvidenceItem` 是可复用证据单元，`ReviewConclusion` 聚合多个证据形成判断，`Task.evidence_refs` 引用这些证据并把行动分派给角色。
 
 ## 5. SourceSnapshot
 
@@ -107,6 +111,37 @@
 - `readOnlyHint = true` 只说明工具自称不改状态；证据模型仍要保留调用输入、输出和权限范围。
 - `permission_scope` 必须写到具体资产或能力级别，不能只写“已授权”。例如 `ads.reporting.read` 比“广告权限”更可审计。
 - 如果 skill 输出没有可追溯输入快照，只能生成 `data_gap` 或 `needs_confirmation` 证据，不能作为经营结论依据。
+
+## 6.1 EvidenceAuditEvent
+
+`EvidenceAuditEvent` 记录“谁在什么时候通过什么活动让证据链发生了变化”。它借鉴 W3C PROV 的 Entity / Activity / Agent 思路，但第一版只保留经营复盘需要的轻量字段，不做完整 RDF、血缘图或审计系统。
+
+| 字段 | 类型 | 是否必填 | 说明 |
+| --- | --- | --- | --- |
+| `event_id` | string | 是 | 内部唯一 ID，建议使用 `audit_{YYYYMMDD_HHMM}_{shortid}`。 |
+| `event_type` | enum | 是 | `snapshot_captured`、`skill_invoked`、`evidence_created`、`conclusion_created`、`confirmation_requested`、`confirmation_updated`、`task_created`、`task_status_changed`、`data_gap_closed`、`manual_override`。 |
+| `activity_name` | string | 是 | 人可读活动名称，例如“导入美团核销 CSV”“调用 TikTok performance_analysis skill”“店长确认退款原因”。 |
+| `actor_type` | enum | 是 | `system`、`operator`、`store_manager`、`finance`、`ad_operator`、`creator_bd`、`external_skill`。 |
+| `actor_id` | string | 否 | 内部用户、角色、系统任务或外部 skill 标识；无法取得时写 `unknown` 并说明限制。 |
+| `target_object_type` | enum | 是 | `SourceSnapshot`、`AgenticSkillInvocation`、`EvidenceItem`、`ReviewConclusion`、`ConfirmationRequest`、`Task`。 |
+| `target_object_id` | string | 是 | 被创建或变更的对象 ID。 |
+| `input_object_refs` | array | 否 | 本次活动使用的输入对象，例如快照、证据、结论或任务 ID。 |
+| `output_object_refs` | array | 否 | 本次活动生成的输出对象 ID。 |
+| `previous_state` | object | 否 | 状态变更前的关键字段；创建事件可为空。 |
+| `new_state` | object | 否 | 状态变更后的关键字段；删除或作废事件必须说明原因。 |
+| `permission_scope` | array | 否 | 本次活动使用的权限范围；人工确认可写角色权限或门店范围。 |
+| `approval_status` | enum | 否 | `not_required`、`pending`、`approved`、`rejected`、`overridden`。 |
+| `occurred_at` | datetime | 是 | 事件发生时间。 |
+| `raw_log_uri` | string | 否 | 原始日志、审批记录、表单记录、接口响应或截图位置。 |
+| `limitations` | array | 是 | 审计限制，例如无法取得外部平台操作人邮箱、只保留脱敏字段。 |
+
+第一版规则：
+
+- 每次生成 `SourceSnapshot`、`AgenticSkillInvocation`、`ReviewConclusion`、`ConfirmationRequest` 或 `Task`，都应同步生成一条 `EvidenceAuditEvent`。
+- 每次人工确认、任务状态变更、数据缺口关闭、外部建议被采纳或驳回，都必须记录 `previous_state` 和 `new_state`。
+- `manual_override` 只能由明确角色触发，必须写明覆盖原因、影响对象和后续复核要求。
+- 如果外部平台只能提供最终状态，不能提供类似 Google Ads ChangeEvent 的新旧值，`limitations` 必须写明“缺少变更前状态”，该事件不能单独支撑高置信度结论。
+- `EvidenceAuditEvent` 只证明“发生过一次活动或状态变更”，不自动证明经营结论正确；结论仍必须引用 `EvidenceItem`。
 
 ## 7. EvidenceItem
 
@@ -230,6 +265,7 @@
 5. 如果 `recommended_actions` 涉及预算、停投、私信、发布内容、改套餐、改库存、改价格、商品上下架、客户触达或达人付款，只能生成待审批草案，不直接执行。
 6. 如果 skill 输出缺少 `input_snapshot_ids`、`permission_scope` 或 `raw_response_uri`，只能生成补证据任务，不能生成经营执行任务。
 7. 任务关闭后必须回写新的证据，例如补齐后的快照、人工确认记录、整改后核销数据、新评价记录或已审批的草稿结果。
+8. 任务创建、审批、状态变更和关闭都必须生成 `EvidenceAuditEvent`；没有审计事件的任务不能作为下一次复盘的“已处理”依据。
 
 ## 13. 示例
 
@@ -357,12 +393,45 @@
 }
 ```
 
+### 13.2 审计事件示例
+
+```json
+{
+  "evidence_audit_event": {
+    "event_id": "audit_20260712_0940_c3d4",
+    "event_type": "confirmation_requested",
+    "activity_name": "投流复盘生成暂停低点击素材的人工确认点",
+    "actor_type": "system",
+    "actor_id": "ad_review_20260712",
+    "target_object_type": "ConfirmationRequest",
+    "target_object_id": "confirm_20260712_ad_budget_001",
+    "input_object_refs": [
+      "ev_20260712_skill_creative_fatigue_001",
+      "conclusion_ad_20260712_001"
+    ],
+    "output_object_refs": ["task_20260712_ad_check_001"],
+    "previous_state": null,
+    "new_state": {
+      "status": "open",
+      "required_from": ["ad_operator", "operations"],
+      "approval_status": "pending"
+    },
+    "permission_scope": ["task.create", "review.generate"],
+    "approval_status": "pending",
+    "occurred_at": "2026-07-12T09:40:00+08:00",
+    "raw_log_uri": "raw/audit/20260712_0940_confirmation.json",
+    "limitations": ["外部 Skill 只提供建议，不包含线下核销后的利润确认。"]
+  }
+}
+```
+
 ## 14. 第一版验收标准
 
 证据模型第一版可用的标准：
 
 - 任意一条复盘结论都能追溯到 `EvidenceItem` 和 `SourceSnapshot`。
 - 任意一条外部 AI Skill 建议都能追溯到 `AgenticSkillInvocation`、输入快照、输出快照、权限范围和人工审批状态。
+- 任意一次证据、结论、确认或任务状态变更都能追溯到 `EvidenceAuditEvent`，并能看到活动名称、操作者、输入对象、输出对象和关键状态变化。
 - 任意一条任务的 `evidence_refs` 都能解释“为什么生成这条任务”。
 - 证据不足时，系统能生成补证据或人工确认任务，而不是硬写经营结论。
 - 平台事实、商家事实、人工记录、外部 Skill 输出、外部建议、推断指标和数据缺口能被区分展示。

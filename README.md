@@ -25,6 +25,8 @@
 - `docs/产品定位与实施路线.md`：项目最新产品定位、系统边界、阶段路线和近期任务。
 - `docs/benchmarks/tiktok-agentic-hub.md`：TikTok Agentic Hub / TikTok for Business MCP 参考案例，用于校准 MCP / Agentic Skill Connector 和 skill/workflow 的边界。
 - `docs/connectors/browser-cdp.md`：浏览器 CDP 辅助连接器策略，用于用户本地登录后台后的低风险取数、导出和证据采集。
+- `docs/semantic-layer/core-entities.md`：统一经营对象模型，定义商家、门店、套餐、订单、核销、退款、广告、达人、素材、搜索词、客户来源和任务等核心对象。
+- `docs/semantic-layer/evidence-model.md`：证据、来源、置信度、外部 Agentic Skill 输出和人工确认模型，用于约束复盘结论与行动任务。
 - `.codex/skills/local-commerce-attribution-desk/`：本地生活开环归因复盘台，解决“客户到底从哪个平台、投流、内容、关键词来”的问题。
 - `.codex/skills/local-commerce-creator-outreach/`：本地生活达人建联工作台，支持达人筛选、报价判断、建联话术、合作管道和履约复盘。
 - `.codex/skills/local-commerce-creative-materials/`：本地生活创意素材工坊，支持短视频/图文/团购素材的创意简报、拍摄清单、标题封面和素材疲劳诊断。
