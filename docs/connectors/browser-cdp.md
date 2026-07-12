@@ -1,6 +1,6 @@
 # Browser CDP 辅助连接器策略
 
-更新时间：2026-06-29  
+更新时间：2026-06-29
 核验范围：Chrome DevTools Protocol、Chrome remote debugging 安全变化、Playwright CDP 连接能力、下载与页面证据采集能力。
 
 ## 1. 结论
